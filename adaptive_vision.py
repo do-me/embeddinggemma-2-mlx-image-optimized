@@ -1,9 +1,46 @@
 """Content-dependent pruning on a checkerboard of Gemma vision patches."""
 
+from dataclasses import dataclass
 from functools import cache
+from pathlib import Path
 
 import mlx.core as mx
 import numpy as np
+
+
+def project_patches(hidden: mx.array, weights: dict[str, mx.array]) -> mx.array:
+    h = hidden @ weights["in_proj"].astype(hidden.dtype)
+    return (h * mx.sigmoid(h)) @ weights["out_proj"].astype(hidden.dtype).T
+
+
+@dataclass(frozen=True)
+class PatchSelector:
+    """Distilled first-block projection and contribution to local similarity."""
+
+    weights: dict[str, mx.array]
+    mix: float
+
+    @classmethod
+    def load(
+        cls, path: str | Path | None, mix: float, limit: int | None, layer: int
+    ) -> "PatchSelector | None":
+        if path is None:
+            return None
+        if limit is None or layer != 1:
+            raise ValueError(
+                "patch_selector requires fast_patch_limit and reduction_layer=1"
+            )
+        if not 0 < mix <= 1:
+            raise ValueError("selector_mix must be in (0, 1]")
+        return cls(mx.load(str(path), format="safetensors"), mix)
+
+    def __post_init__(self):
+        weights = self.weights
+        expected = {"in_proj": (768, 128), "out_proj": (64, 128)}
+        if {k: v.shape for k, v in weights.items()} != expected:
+            raise ValueError("Unexpected patch selector dimensions")
+        if not all(mx.all(mx.isfinite(w)).item() for w in weights.values()):
+            raise ValueError("Nonfinite patch selector weights")
 
 
 @cache
@@ -12,7 +49,7 @@ def _match():
     # All four neighbors have opposite parity, so none can be removed.
     return mx.fast.metal_kernel(
         name="match_neighbors",
-        input_names=["x", "candidates", "width"],
+        input_names=["x", "candidates", "width", "z", "blend"],
         output_names=["scores", "matches"],
         source="""
         uint W = width, C = candidates_shape[0], L = x_shape[1];
@@ -37,6 +74,13 @@ def _match():
                 yy += b*b;
             }
             float sim = simd_sum(xy) * metal::rsqrt(metal::max(simd_sum(xx)*simd_sum(yy),1.e-20f));
+            if (DISTILL) {
+                float gram = 0;
+                for (uint d=lane; d<64; d+=32) {
+                    gram += float(z[(base+token)*64+d])*float(z[(base+neighbor)*64+d]);
+                }
+                sim += blend * (simd_sum(gram) / 64.f - sim);
+            }
             if (sim > best) {best = sim; nearest = neighbor;}
         }
         if (lane==0) {
@@ -53,7 +97,12 @@ def _match():
 
 
 def patch_routes(
-    hidden: mx.array, width: int, fraction: float, *, preserve_center: bool = False
+    hidden: mx.array,
+    width: int,
+    fraction: float,
+    *,
+    preserve_center: bool = False,
+    selector: PatchSelector | None = None,
 ) -> tuple[mx.array, mx.array]:
     """Map packed positions to original patch IDs and each patch back to a packed slot."""
     batch, length, channels = hidden.shape
@@ -70,9 +119,13 @@ def patch_routes(
     indices = np.arange(length, dtype=np.int32)
     candidates = mx.array(indices[(indices // width + indices % width) % 2 == 1])
     count = candidates.size
+    z, blend = hidden, 0.0
+    if selector is not None:
+        z = mx.fast.rms_norm(project_patches(hidden, selector.weights), None, 1.0e-6)
+        blend = selector.mix
     scores, neighbors = _match()(
-        inputs=[hidden, candidates, mx.array(width)],
-        template=[("CENTER", preserve_center)],
+        inputs=[hidden, candidates, mx.array(width), z, mx.array(float(blend))],
+        template=[("CENTER", preserve_center), ("DISTILL", bool(blend))],
         grid=(batch * count * 32, 1, 1),
         threadgroup=(128, 1, 1),
         output_shapes=[(batch, count)] * 2,

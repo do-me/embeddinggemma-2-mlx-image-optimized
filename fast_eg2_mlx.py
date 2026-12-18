@@ -20,6 +20,7 @@ from mlx_vlm.utils import get_model_path, load_config, load_processor
 from PIL import Image
 from transformers import AutoTokenizer
 
+from adaptive_vision import PatchSelector
 from fused_vision import pack_projections
 from metal_ops import pack_text_weights
 from multiview import encode_multiview
@@ -57,6 +58,8 @@ class FastEmbeddingGemma2:
         fuse_vision: bool = True,
         patch_reduction: float = 0.0,
         fast_patch_limit: int | None = None,
+        patch_selector: str | Path | None = None,
+        selector_mix: float = 0.25,
         reduction_layer: int = 2,
         quantize_vision_bits: int | None = None,
         quantize_vision_group_size: int = 64,
@@ -65,6 +68,9 @@ class FastEmbeddingGemma2:
             raise ValueError("patch_reduction must be between 0 and 0.5")
         if not isinstance(reduction_layer, int) or not 0 <= reduction_layer < 16:
             raise ValueError("reduction_layer must be an integer in [0, 15]")
+        selector = PatchSelector.load(
+            patch_selector, selector_mix, fast_patch_limit, reduction_layer
+        )
         if fast_patch_limit is not None:
             if type(fast_patch_limit) is not int or fast_patch_limit < 1:
                 raise ValueError("fast_patch_limit must be a positive integer")
@@ -102,6 +108,7 @@ class FastEmbeddingGemma2:
             patch_reduction,
             reduction_layer,
             fast_patch_limit,
+            selector,
         )
         self._vision_geom_cache: dict[tuple[int, int], tuple[mx.array, ...]] = {}
         self._compiled_image_fns: dict[
@@ -130,6 +137,7 @@ class FastEmbeddingGemma2:
         patch_reduction: float,
         reduction_layer: int,
         fast_patch_limit: int | None,
+        selector: PatchSelector | None,
     ) -> None:
         vcfg = self.model.config.vision_config
         tcfg = self.model.config.text_config
@@ -152,6 +160,7 @@ class FastEmbeddingGemma2:
             use_fast_rms_norm=use_fast_rms_norm,
             patch_reduction=patch_reduction,
             fast_patch_limit=fast_patch_limit,
+            selector=selector,
             reduction_layer=reduction_layer,
             packed_qkv=pack_projections(self.model.vision_tower.encoder.layers)
             if fuse_vision and use_fast_rms_norm and self.vis_head_dim == 64

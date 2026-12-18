@@ -17,6 +17,52 @@ Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each 
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
 
+## Distilled patch selection at 100 tokens
+
+**Experimental.** The learned selector reached 50.91 images/s but missed a strict one-point Recall@1 limit in both directions. It recovered one additional text query out of 5,000 versus the heuristic and lost one image query out of 1,000. The heuristic requires no additional weights and remains the simpler choice.
+
+| 100-token path | Median img/s | Text → image R@1 | Image → text R@1 | Text → image R@5 | Image → text R@5 |
+|---|---:|---:|---:|---:|---:|
+| Dense | 35.50 | 79.28% | 90.50% | 94.70% | 98.80% |
+| Heuristic 576 | 50.48 | 78.10% | 89.60% | 94.42% | 98.70% |
+| Distilled 576 | 50.91 | 78.12% | 89.50% | 94.40% | 98.20% |
+
+[Full results](results/selector_flickr8k.json) cover 1,000 test images and all 5,000 captions on the 128 GB M3 Max. Three passes timed JPEG bytes in memory through normalized output, with order reversed on pass two. The learned path ran at 49.93, 50.91 and 51.00 images/s. Treat small speed differences between selectors as timing noise. Recall uses first-pass raw cosine with no calibration or reranking. The learned path's paired 95% intervals were −2.06 to −0.28 and −2.40 to +0.40 points relative to dense.
+
+Use the optional selector from the checkout with BF16 weights and Metal. Text-only inference is unchanged.
+
+```python
+from fast_eg2_mlx import FastEmbeddingGemma2
+
+runner = FastEmbeddingGemma2(
+    fast_patch_limit=576,
+    reduction_layer=1,
+    patch_selector="selectors/flickr8k-gram.safetensors",
+    selector_mix=0.25,
+)
+vectors = runner.encode_images(paths, max_soft_tokens=100, batch_size=16, num_workers=8)
+```
+
+A 106,496-parameter network maps each first-block patch from 768 to 128 to 64 features with a SiLU activation. It predicts the dense encoder's average neighboring patch similarity at blocks 8 and 16. Block 8 features are centered across the image to remove a large common component. We train on horizontal and vertical pairs only. This local version of the Gram matrix objective was inspired by [DINOv3](https://arxiv.org/abs/2508.10104). The Metal matcher combines the learned cosine (25%) with the original first-block cosine (75%) before the existing center preference. The mixture affects both the selected patches and which neighbor represents a removed patch.
+
+The training command below uses only the Flickr8k training split. Every twentieth batch was held out to monitor error, leaving 5,684 training rows and 316 monitoring rows. We found 5,999 distinct JPEG byte strings among the 6,000 rows and no identical bytes across splits. No captions or retrieval scores enter the loss. Five epochs of AdamW reduced monitoring MSE from 0.04178 after epoch one to 0.03355 after epoch five. The script keeps first-block inputs and targets in memory, about 8 GB plus the model and workspace.
+
+We selected the mix on all 1,000 development images and 5,000 captions. At 576 patches the 0%, 25%, 50% and 100% learned mixes gave text → image R@1 of 77.26%, 77.68%, 77.56% and 76.72%, and image → text R@1 of 88.10%, 88.20%, 88.10% and 87.80%. Dense scored 78.80% and 89.30%. The previous experiments had already used the test split to develop the heuristic. Validate on new domains before indexing.
+
+### Reproduce
+
+From the checkout, benchmark the supplied checkpoint with the same test split used below. Leave out the training commands unless retraining.
+
+```bash
+base=https://huggingface.co/api/datasets/intro/flickr8k/parquet/default
+curl -fL "$base/test/0.parquet" -o test.parquet
+uv run --extra retrieval python benchmark_adaptive.py test.parquet --fast-limits 576 --selector selectors/flickr8k-gram.safetensors --selector-mix 0.25 --passes 3 --batch-size 16
+
+curl -fL "$base/train/0.parquet" -o train0.parquet
+curl -fL "$base/train/1.parquet" -o train1.parquet
+uv run --extra retrieval python train_selector.py train0.parquet train1.parquet --output new-selector.safetensors
+```
+
 ## Fast 100-token indexing on M3 Max
 
 The highest-recall setting above 50 images/s in the three-pass sweep kept **576 internal patches** after the first vision block. It processed **50.97 images/s** at the median (+43.4%). Raw cosine Recall@1 fell **1.18 percentage points** for text → image and **0.90** for image → text. For a strict one-point limit in both directions, the earlier 20% reduction below remains the more conservative choice.

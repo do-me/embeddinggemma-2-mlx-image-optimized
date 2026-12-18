@@ -1,0 +1,312 @@
+{
+  "images": 1000,
+  "data": "intro/flickr8k test",
+  "selector_sha256": "6862a899ed6399ffcc0d2882ec982286c242f476f7847bdb7ae22f373c16f7ce",
+  "selector_mix": 0.25,
+  "model": "mlx-community/embeddinggemma-2-bf16",
+  "prompt": "SearchQuery",
+  "workers": 8,
+  "reduction_layer": 1,
+  "attention_mass_correction": true,
+  "captions": 5000,
+  "batch_size": 16,
+  "passes": 3,
+  "results": {
+    "100": {
+      "dense": {
+        "images_per_second": [
+          34.733,
+          35.525,
+          35.496
+        ],
+        "median_speedup": 1.0,
+        "median_images_per_second": 35.496,
+        "mean_cosine": 1.0,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 90.5,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.8,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 79.28,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.86,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "limit_576": {
+        "images_per_second": [
+          49.911,
+          50.477,
+          50.905
+        ],
+        "median_speedup": 1.422,
+        "median_images_per_second": 50.477,
+        "mean_cosine": 0.981151,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 89.6,
+            "delta_pp": -0.9,
+            "paired_95pct_pp": [
+              -2.4,
+              0.6
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.7,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -0.6,
+              0.4
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.6,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -0.5,
+              0.2
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.1,
+            "delta_pp": -1.18,
+            "paired_95pct_pp": [
+              -2.06,
+              -0.28
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.42,
+            "delta_pp": -0.28,
+            "paired_95pct_pp": [
+              -0.72,
+              0.14
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.62,
+            "delta_pp": -0.24,
+            "paired_95pct_pp": [
+              -0.6,
+              0.1
+            ]
+          }
+        }
+      },
+      "learned_576": {
+        "images_per_second": [
+          49.933,
+          50.91,
+          50.999
+        ],
+        "median_speedup": 1.4342,
+        "median_images_per_second": 50.91,
+        "mean_cosine": 0.980552,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 89.5,
+            "delta_pp": -1.0,
+            "paired_95pct_pp": [
+              -2.4,
+              0.4
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.2,
+            "delta_pp": -0.6,
+            "paired_95pct_pp": [
+              -1.3,
+              0.1
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              -0.4,
+              0.4
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.12,
+            "delta_pp": -1.16,
+            "paired_95pct_pp": [
+              -2.06,
+              -0.28
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.4,
+            "delta_pp": -0.3,
+            "paired_95pct_pp": [
+              -0.78,
+              0.16
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.44,
+            "delta_pp": -0.42,
+            "paired_95pct_pp": [
+              -0.78,
+              -0.06
+            ]
+          }
+        }
+      }
+    }
+  },
+  "device": "Apple M3 Max 128 GB",
+  "mlx": "0.33.0",
+  "mlx_vlm": "0.8.5",
+  "precision": "BF16",
+  "calibration": false,
+  "timing": "In-memory JPEG bytes to normalized image embeddings with decode, resize and any compilation. Excludes model and data loading, text encoding and scoring. Pass two reverses the order.",
+  "evaluation": "Raw cosine on first-pass embeddings. Paired 95% intervals resample complete groups of an image and its five captions 2000 times with gallery fixed. The previous heuristic used this test set for exploration.",
+  "sha256": {
+    "train0.parquet": "3f2c53e0312d195175dc6c30d459374dcd05d82d50b08e32058b5f55b26f171d",
+    "train1.parquet": "709ee7d1f5548a180968edfa9f3ea2bedcd21327eed3523981b89be650596501",
+    "dev.parquet": "a3fba5228b25ba45728e8d1e79cb0aed37cab205da5c9f1e6c84f77dfa37278f",
+    "test.parquet": "7eba78d0c3110f723d832e0e063c8bc47a940f47ff3324b6bcc49a31b980100b"
+  },
+  "training": {
+    "rows": 6000,
+    "distinct_images": 5999,
+    "overlap_with_dev_or_test": 0,
+    "gradient_rows": 5684,
+    "holdout_rows": 316,
+    "batches": 449,
+    "parameters": 106496,
+    "teacher_blocks": [
+      8,
+      16
+    ],
+    "training_mse": [
+      0.05194564494238773,
+      0.03834338498000108,
+      0.035460928210140394,
+      0.033883738445179286,
+      0.0331320164139282
+    ],
+    "holdout_mse": [
+      0.041778210550546646,
+      0.03690603747963905,
+      0.03497197851538658,
+      0.034193288534879684,
+      0.03354670852422714
+    ]
+  },
+  "development": {
+    "data": "intro/flickr8k dev",
+    "images": 1000,
+    "captions": 5000,
+    "patch_limit": 576,
+    "passes": 1,
+    "results": {
+      "dense": {
+        "selector_mix": null,
+        "images_per_second": 34.84,
+        "mean_cosine": 1.0,
+        "recall_pct": {
+          "i2t_r1": 89.3,
+          "i2t_r5": 98.1,
+          "i2t_r10": 99.7,
+          "t2i_r1": 78.8,
+          "t2i_r5": 94.78,
+          "t2i_r10": 97.62
+        }
+      },
+      "mix_0": {
+        "selector_mix": 0.0,
+        "images_per_second": 49.324,
+        "mean_cosine": 0.98136,
+        "recall_pct": {
+          "i2t_r1": 88.1,
+          "i2t_r5": 97.8,
+          "i2t_r10": 99.3,
+          "t2i_r1": 77.26,
+          "t2i_r5": 94.24,
+          "t2i_r10": 97.4
+        }
+      },
+      "mix_25": {
+        "selector_mix": 0.25,
+        "images_per_second": 49.847,
+        "mean_cosine": 0.980537,
+        "recall_pct": {
+          "i2t_r1": 88.2,
+          "i2t_r5": 98.2,
+          "i2t_r10": 99.3,
+          "t2i_r1": 77.68,
+          "t2i_r5": 94.62,
+          "t2i_r10": 97.5
+        }
+      },
+      "mix_50": {
+        "selector_mix": 0.5,
+        "images_per_second": 50.395,
+        "mean_cosine": 0.977763,
+        "recall_pct": {
+          "i2t_r1": 88.1,
+          "i2t_r5": 97.9,
+          "i2t_r10": 99.2,
+          "t2i_r1": 77.56,
+          "t2i_r5": 94.54,
+          "t2i_r10": 97.38
+        }
+      },
+      "mix_100": {
+        "selector_mix": 1.0,
+        "images_per_second": 50.514,
+        "mean_cosine": 0.972222,
+        "recall_pct": {
+          "i2t_r1": 87.8,
+          "i2t_r5": 97.7,
+          "i2t_r10": 99.0,
+          "t2i_r1": 76.72,
+          "t2i_r5": 93.62,
+          "t2i_r10": 96.92
+        }
+      }
+    }
+  }
+}

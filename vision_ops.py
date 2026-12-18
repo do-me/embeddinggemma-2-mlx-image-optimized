@@ -17,7 +17,7 @@ from mlx import nn
 from mlx_vlm.models.pooling import normalize_embeddings
 from PIL import Image, ImageFile
 
-from adaptive_vision import attention_bias, patch_routes
+from adaptive_vision import PatchSelector, attention_bias, patch_routes
 from fused_vision import packed_heads
 from metal_ops import gated_gelu, restore_pool, text_block
 
@@ -38,6 +38,7 @@ class VisionArch:
     patch_reduction: float = 0.0
     reduction_layer: int = 2
     fast_patch_limit: int | None = None
+    selector: PatchSelector | None = None
 
 
 def rotate_half(x: mx.array) -> mx.array:
@@ -124,18 +125,21 @@ def _reference_heads(
     return q, k_t, v
 
 
-def vision_forward_unpadded(
+def vision_hidden_states(
     model: Any,
     pixels_u8: mx.array,
     grid_hw: tuple[int, int],
     geom: tuple[mx.array, ...],
     arch: VisionArch,
-) -> mx.array:
-    """Unpadded Gemma4 vision encoder + exact 3x3 reshape pooling + vision projection."""
+    *,
+    capture: tuple[int, ...] = (),
+) -> tuple[mx.array, mx.array | None, tuple[mx.array, ...]]:
+    """Run the vision tower and optionally capture states after 1-based blocks."""
     p_h, p_w = grid_hw
+    states = []
     pos_emb = geom[0]
     batch_sz = pixels_u8.shape[0]
-    p, k = arch.patch_size, arch.pool_k
+    p = arch.patch_size
 
     patches = pixels_u8.reshape(batch_sz, p_h, p, p_w, p, 3).transpose(0, 1, 3, 2, 4, 5)
     patches = patches.reshape(batch_sz, p_h * p_w, p * p * 3).astype(arch.dtype)
@@ -153,7 +157,11 @@ def vision_forward_unpadded(
     for index, layer in enumerate(model.vision_tower.encoder.layers):
         if fraction and index == arch.reduction_layer:
             chosen, restore = patch_routes(
-                h, p_w, fraction, preserve_center=arch.fast_patch_limit is not None
+                h,
+                p_w,
+                fraction,
+                preserve_center=arch.fast_patch_limit is not None,
+                selector=arch.selector,
             )
             h = mx.take_along_axis(h, chosen[..., None], axis=1)
             angles = tuple(t[0, chosen] for t in angles)
@@ -184,6 +192,23 @@ def vision_forward_unpadded(
             )
         h = h + layer.post_feedforward_layernorm(ffw)
 
+        if index + 1 in capture:
+            states.append(h)
+    return h, restore, tuple(states)
+
+
+def vision_forward_unpadded(
+    model: Any,
+    pixels_u8: mx.array,
+    grid_hw: tuple[int, int],
+    geom: tuple[mx.array, ...],
+    arch: VisionArch,
+) -> mx.array:
+    """Unpadded Gemma4 vision encoder + exact 3x3 reshape pooling + vision projection."""
+    p_h, p_w = grid_hw
+    batch_sz = pixels_u8.shape[0]
+    k = arch.pool_k
+    h, restore, _ = vision_hidden_states(model, pixels_u8, grid_hw, geom, arch)
     if restore is not None and arch.fast_patch_limit is not None:
         pooled = restore_pool(h, restore, p_w)
     else:

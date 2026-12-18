@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -91,10 +92,18 @@ def main():
         type=Path,
         help="Optional training caption bank for a separate calibrated comparison",
     )
+    parser.add_argument(
+        "--selector",
+        type=Path,
+        help="Compare a distilled selector at each fast patch limit",
+    )
+    parser.add_argument("--selector-mix", type=float, default=0.25)
     parser.add_argument("--batch-size", type=int, default=8)
     args = parser.parse_args()
     if args.passes < 1:
         parser.error("--passes must be positive")
+    if args.selector and not args.fast_limits:
+        parser.error("--selector requires --fast-limits")
     rows = pq.read_table(args.parquet).to_pylist()
     paths = [row["image"]["bytes"] for row in rows]
     captions = [row[f"caption_{i}"] for row in rows for i in range(CAPTIONS)]
@@ -104,6 +113,13 @@ def main():
             runners[f"limit_{limit}"] = FastEmbeddingGemma2(
                 fast_patch_limit=limit, reduction_layer=1
             )
+            if args.selector:
+                runners[f"learned_{limit}"] = FastEmbeddingGemma2(
+                    fast_patch_limit=limit,
+                    reduction_layer=1,
+                    patch_selector=args.selector,
+                    selector_mix=args.selector_mix,
+                )
     else:
         for percent in (20, 25):
             runners[f"adaptive_{percent}_layer_2"] = FastEmbeddingGemma2(
@@ -128,7 +144,14 @@ def main():
         json.dumps(
             {
                 "images": len(paths),
-                "data": "intro/flickr8k test",
+                "data": "intro/flickr8k "
+                + ",".join(sorted({row["split"] for row in rows})),
+                "selector_sha256": hashlib.sha256(
+                    args.selector.read_bytes()
+                ).hexdigest()
+                if args.selector
+                else None,
+                "selector_mix": args.selector_mix if args.selector else None,
                 "model": runners["dense"].repo_or_path,
                 "prompt": "SearchQuery",
                 "workers": 8,
