@@ -1,0 +1,288 @@
+{
+  "images": 1000,
+  "data": "intro/flickr8k test",
+  "selector_sha256": "4ce5dfab6a7a64b04a366093b4d51977c3a00aabcc4872d9dc6b9e213a5b9a59",
+  "reference_selector_sha256": "f7c1910631902b368e31611c9e251257755a2f08cdfaf40452b0946f130df102",
+  "selector_mix": 0.25,
+  "model": "mlx-community/embeddinggemma-2-bf16",
+  "prompt": "SearchQuery",
+  "workers": 8,
+  "reduction_layer": 1,
+  "attention_mass_correction": true,
+  "captions": 5000,
+  "batch_size": 16,
+  "passes": 3,
+  "results": {
+    "100": {
+      "dense": {
+        "images_per_second": [
+          35.08,
+          35.71,
+          35.738
+        ],
+        "median_speedup": 1.0,
+        "median_images_per_second": 35.71,
+        "mean_cosine": 1.0,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 90.5,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.8,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 79.28,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.86,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "reference_576": {
+        "images_per_second": [
+          50.26,
+          51.215,
+          51.169
+        ],
+        "median_speedup": 1.4329,
+        "median_images_per_second": 51.169,
+        "mean_cosine": 0.98113,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 89.6,
+            "delta_pp": -0.9,
+            "paired_95pct_pp": [
+              -2.2,
+              0.5
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.4,
+            "delta_pp": -0.4,
+            "paired_95pct_pp": [
+              -1.1,
+              0.3
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              -0.4,
+              0.4
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.32,
+            "delta_pp": -0.96,
+            "paired_95pct_pp": [
+              -1.86,
+              -0.06
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.8,
+            "delta_pp": 0.1,
+            "paired_95pct_pp": [
+              -0.36,
+              0.56
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.72,
+            "delta_pp": -0.14,
+            "paired_95pct_pp": [
+              -0.48,
+              0.2
+            ]
+          }
+        }
+      },
+      "learned_576": {
+        "images_per_second": [
+          52.778,
+          53.8,
+          53.782
+        ],
+        "median_speedup": 1.5061,
+        "median_images_per_second": 53.782,
+        "mean_cosine": 0.976867,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 90.4,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -1.7,
+              1.402
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.4,
+            "delta_pp": -0.4,
+            "paired_95pct_pp": [
+              -1.1,
+              0.3
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.6,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -0.5,
+              0.3
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.9,
+            "delta_pp": -0.38,
+            "paired_95pct_pp": [
+              -1.3,
+              0.56
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.64,
+            "delta_pp": -0.06,
+            "paired_95pct_pp": [
+              -0.62,
+              0.52
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.78,
+            "delta_pp": -0.08,
+            "paired_95pct_pp": [
+              -0.46,
+              0.3
+            ]
+          }
+        }
+      }
+    }
+  },
+  "device": "Apple M3 Max 128 GB",
+  "training": "Third-block residual fit on first 256 images of intro/flickr8k training shard 0. See reconstruction_flickr8k.json for the base checkpoint.",
+  "selection_cosines_dev64": {
+    "2": 0.977806,
+    "3": 0.983322,
+    "4": 0.982275,
+    "5": 0.977025,
+    "6": 0.980914,
+    "7": 0.98208,
+    "8": 0.978461,
+    "9": 0.974533,
+    "10": 0.971549,
+    "11": 0.96996,
+    "12": 0.96982,
+    "13": 0.968368,
+    "14": 0.944856,
+    "15": 0.957098,
+    "16": 0.934427
+  },
+  "development": [
+    {
+      "blocks": [
+        3
+      ],
+      "skip": false,
+      "images_per_second": 53.298,
+      "cosine_to_dense": 0.976225,
+      "recall_pct": {
+        "i2t_r1": 89.1,
+        "i2t_r5": 98.2,
+        "i2t_r10": 99.5,
+        "t2i_r1": 78.64,
+        "t2i_r5": 94.76,
+        "t2i_r10": 97.6
+      }
+    },
+    {
+      "blocks": [
+        3,
+        4
+      ],
+      "skip": false,
+      "images_per_second": 56.217,
+      "cosine_to_dense": 0.96756,
+      "recall_pct": {
+        "i2t_r1": 88.7,
+        "i2t_r5": 98.0,
+        "i2t_r10": 99.4,
+        "t2i_r1": 77.54,
+        "t2i_r5": 93.8,
+        "t2i_r10": 97.08
+      }
+    },
+    {
+      "blocks": [
+        3,
+        4,
+        7
+      ],
+      "skip": false,
+      "images_per_second": 59.396,
+      "cosine_to_dense": 0.953508,
+      "recall_pct": {
+        "i2t_r1": 88.7,
+        "i2t_r5": 96.5,
+        "i2t_r10": 99.1,
+        "t2i_r1": 76.2,
+        "t2i_r5": 93.44,
+        "t2i_r10": 96.98
+      }
+    },
+    {
+      "blocks": [
+        3,
+        4
+      ],
+      "skip": true,
+      "images_per_second": 56.744,
+      "cosine_to_dense": 0.898811,
+      "recall_pct": {
+        "i2t_r1": 72.6,
+        "i2t_r5": 91.8,
+        "i2t_r10": 95.0,
+        "t2i_r1": 63.48,
+        "t2i_r5": 85.38,
+        "t2i_r10": 91.34
+      }
+    }
+  ]
+}

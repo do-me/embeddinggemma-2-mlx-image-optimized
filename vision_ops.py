@@ -141,6 +141,9 @@ def vision_hidden_states(
     collect_grams: bool = False,
 ) -> tuple[mx.array, mx.array | None, tuple[mx.array, ...]]:
     """Capture 1-based block outputs or alternating attention and MLP input Grams."""
+    residual = arch.selector.weights.get("block3_residual") if arch.selector else None
+    if collect_grams and residual is not None:
+        raise ValueError("Cannot fit widths on a replaced block")
     if collect_grams and (capture or arch.fast_patch_limit is None):
         raise ValueError("Gram collection requires the fast path without state capture")
     p_h, p_w = grid_hw
@@ -174,6 +177,12 @@ def vision_hidden_states(
             h = mx.take_along_axis(h, chosen[..., None], axis=1)
             angles = tuple(t[0, chosen] for t in angles)
             bias = attention_bias(restore, h.shape[1], h.dtype)
+
+        if index == 2 and residual is not None:
+            h = h + mx.fast.rms_norm(h, None, 1e-6) @ residual
+            if index + 1 in capture:
+                states.append(h)
+            continue
 
         normed = layer.input_layernorm(h)
         attn = layer.self_attn

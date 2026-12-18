@@ -4,7 +4,7 @@ Native MLX image and multimodal inference for [EmbeddingGemma 2](https://hugging
 
 ## Which model should I use?
 
-**For a new photo search index on an M3 Max, start with dense BF16, 140 soft tokens and 768 dimensions.** If the cost of indexing a large collection matters more, try the [reconstructed 100-token checkpoint](#reconstructing-dense-vision-features-at-100-tokens). It processed about 50 images/s with a small recall loss relative to **dense 100**. Against **dense 280**, the observed gap was larger at 3.56 points for text → image and 1.70 points for image → text.
+**For a new photo search index on an M3 Max, start with dense BF16, 140 soft tokens and 768 dimensions.** For high-volume indexing, use the [100-token bridge checkpoint](#learned-residual-at-100-tokens). It reached 53.78 images/s and lost 0.38 and 0.10 points of Recall@1 relative to **dense 100**. Against **dense 280**, the observed gaps were 2.98 and 0.90 points.
 
 These configurations use the same [MLX BF16 base model](https://huggingface.co/mlx-community/embeddinggemma-2-bf16). A token budget controls input detail. A patch limit controls how much work the vision encoder does after the first block. The small selector files are optional additions to the base model.
 
@@ -13,7 +13,7 @@ These configurations use the same [MLX BF16 base model](https://huggingface.co/m
 | Highest measured Flickr8k recall, fine details, existing 280-token indexes | [Dense 280](#flickr8k-retrieval-and-throughput), the image API default | 9.84 | 81.88% | 91.30% |
 | General photo search and mixed collections | [Dense 140](#content-adaptive-patch-reduction-on-m3-max) | 23.73 | 80.60% | 91.00% |
 | Faster bulk indexing without extra weights | [100 with 20% patch reduction](#content-adaptive-patch-reduction-on-m3-max), after block 2 | 41.34 | 78.74% | 90.40% |
-| High-volume photo ingestion with about a one-point loss versus dense 100 | [100 with reconstructed selector](#reconstructing-dense-vision-features-at-100-tokens), 576 patches | 50.825 | 78.32% | 89.60% |
+| High-volume photo ingestion with a sub-point loss versus dense 100 in our test | [100 with bridge checkpoint](#learned-residual-at-100-tokens), 576 patches | 53.78 | 78.90% | 90.40% |
 | Faster bulk indexing with a one-time fit and a slightly larger loss | [Hybrid width pruning](#structured-vision-pruning-at-100-tokens), 100 tokens | 55.80 | 78.04% | 89.50% |
 | Higher throughput without selector weights, larger recall loss acceptable | [100 with heuristic selection](#fast-100-token-indexing-on-m3-max), 544 patches | 53.54 | 77.62% | 89.60% |
 | Rough first pass where missed matches are cheap | [Dense 49](#flickr8k-retrieval-and-throughput), experimental | 64.48 | 74.66% | 85.30% |
@@ -27,7 +27,7 @@ Rates are guides from separate M3 Max runs on the same 1,000 Flickr8k test image
 - **Several views per item** — Start with [native multiview encoding](#quickstart) at 140 per view for a joint vector. For four compass views, also test averaging four 70-token embeddings and normalizing the result. See the [outdoor evaluation](#representation-quality-mrl--zero-shot-retrieval-findings).
 - **Limited index storage** — Keep BF16 and set `truncate_dim=256` for both images and text. This cuts float32 vector storage from 3,072 to 1,024 bytes before index overhead. Validate the recall tradeoff before truncating.
 - **Limited model memory** — Try `mlx-community/embeddinggemma-2-8bit` with dense inference. The 128 GB M3 Max has ample room for BF16. The fixed patch limits require BF16.
-- **Reproducing the research** — Use `flickr8k-gram.safetensors` to isolate the learned selector. For indexing, prefer `flickr8k-reconstructed.safetensors`, which also restores some of the lost detail in the image features.
+- **Reproducing the research** — Use `flickr8k-gram.safetensors` to isolate the learned selector. Use `flickr8k-reconstructed.safetensors` to add the projector update and `flickr8k-bridge.safetensors` to also replace vision block 3.
 
 ## Quickstart
 
@@ -74,6 +74,51 @@ Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each 
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
 
+## Learned residual at 100 tokens
+
+**For bulk photo indexing on the M3 Max, use the [bridge checkpoint](selectors/flickr8k-bridge.safetensors).** It includes the reconstructed patch selector, its fitted image projector and a BF16 matrix that replaces the third vision block. Load it directly from the checkout. No fitting, captions, score calibration or reranking are required at inference.
+
+```python
+from fast_eg2_mlx import FastEmbeddingGemma2
+
+runner = FastEmbeddingGemma2(
+    fast_patch_limit=576,
+    reduction_layer=1,
+    patch_selector="selectors/flickr8k-bridge.safetensors",
+)
+images = runner.encode_images(paths, max_soft_tokens=100, batch_size=16, num_workers=8)
+queries = runner.encode_texts(["a dog jumping into water"], prompt_name="SearchQuery")
+scores = queries @ images.T
+```
+
+| 100 tokens | Three passes in images/s | Median | Text → image R@1 | Image → text R@1 |
+|---|---|---:|---:|---:|
+| Dense | 35.080 / 35.710 / 35.738 | 35.710 | 79.28% | 90.50% |
+| Reconstructed 576 | 50.260 / 51.215 / 51.169 | 51.169 | 78.32% | 89.60% |
+| Bridge 576 | 52.778 / 53.800 / 53.782 | 53.782 | 78.90% | 90.40% |
+
+Bridge was 50.6% faster than dense 100 and 5.1% faster than reconstructed. Recall@1 changed by -0.38 and -0.10 percentage points relative to dense 100. The paired 95% intervals were -1.30 to +0.56 and -1.70 to +1.40 points. The measured losses are under one point in both directions. The intervals still allow larger losses.
+
+### How the replacement works
+
+The third block normally computes attention and a gated feed-forward network over the retained patches. We replace it with a single residual update, `h + RMSNorm(h) @ W`, with no learned normalization scale. This preserves the patch count and the 768-dimensional output. The other 15 blocks are unchanged.
+
+For each candidate block we fit a 768 × 768 matrix to predict the change in patch features. We used the first 256 images from Flickr8k training shard 0 and a ridge penalty of 0.005 times the mean diagonal of the normalized inputs' Gram matrix. We ranked blocks 2–16 by cosine similarity to the reconstructed encoder on 64 development images. Block 3 ranked first. On the full development split its replacement gave 78.64% / 89.10% R@1, compared with 78.50% / 88.60% for reconstructed and 78.80% / 89.30% for dense.
+
+The [paired test results](results/bridge_flickr8k.json) cover 1,000 in-memory JPEGs and 5,000 SearchQuery captions with raw cosine. Each pass timed JPEG decoding through normalized output. The second pass reversed the model order. The result keys `reference_576` and `learned_576` denote reconstructed and bridge respectively. The original patch heuristic and several variants have been evaluated on this test split. Validate on independent photos before assuming the same gain.
+
+### Reproduce or refit
+
+Run from the checkout with the [Flickr8k files](#reproduce). The second command is optional and fits only the new residual using the existing reconstructed checkpoint.
+
+```bash
+uv run --extra retrieval python benchmark_adaptive.py test.parquet \
+    --fast-limits 576 --batch-size 16 --passes 3 \
+    --selector selectors/flickr8k-bridge.safetensors \
+    --reference-selector selectors/flickr8k-reconstructed.safetensors
+uv run --extra retrieval python fit_bridge.py train0.parquet --output build/bridge.safetensors
+```
+
 ## Google LiteRT on Apple Silicon
 
 [Google's desktop release](https://developers.googleblog.com/run-gemma-4-faster-on-desktop-with-new-litert-accelerators/) compares CoreAI with LiteRT Metal on an M4 Pro summarizing a 16,000-token document using Gemma 4 E2B. We tested the [EmbeddingGemma 2 740M packages](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm) on the 128 GB M3 Max running macOS 27.2.1, using the [CoreAI quickstart](https://developers.google.com/edge/litert/next/litert_lm_npu).
@@ -92,9 +137,13 @@ This measures **switching the image encoder** in an MLX search system. The same 
 
 Each rate covers one pass at a 140-token maximum after a separate one-image warmup. Timing runs from in-memory JPEGs to normalized vectors, including decode, resizing, inference and conversion to NumPy. We passed batches of 16 to each API. LiteRT used its built-in preprocessor and MLX used 8 workers. The packages differ in weights, preprocessing and how they execute batches. Requesting a batch of 16 does not imply a native batch-16 graph. The NPU log confirmed Apple CoreAI dispatch for vision and encoder signatures. It also reported CPU delegates and “Failed to import MPS module”. We did not independently verify which chip ran each operation.
 
-### Reproduce the comparison
+### Running both engines at once
 
-Use a separate environment for the nightly packages. We tested Python 3.13. The first command writes a caption gallery from the test parquet. Use the same parquet in the same row order for all runs. The models require about 1 GB of disk space together, before caches.
+We also split the full test set between two warm processes. MLX used reconstructed 576 at 100 tokens. CoreAI used the 100-token resize limit. We assigned the same 80 random images to CoreAI on each mixed pass and the remaining 920 to MLX. The mixed passes reached 31.52 and 31.49 images/s, including synchronization and joining the vectors. The two MLX-only passes bracketing them reached 50.59 and 51.18 images/s. Mixed Recall@1 was 78.04% / 89.60%, versus 78.32% / 89.60% for MLX alone. Both engines slowed down when run concurrently. We recommend keeping this workload on MLX.
+
+### Reproduce the LiteRT comparison
+
+Use a separate environment for the nightly packages. We tested Python 3.13. The MLX command writes a caption gallery from the test parquet. Use the same parquet in the same row order for all runs. The models require about 1 GB of disk space together, before caches.
 
 ```bash
 curl -fL https://huggingface.co/api/datasets/intro/flickr8k/parquet/default/test/0.parquet -o test.parquet
@@ -110,7 +159,7 @@ curl -fL "$base/embeddinggemma-2-740m.litertlm" -o metal.litertlm
 
 ## Structured vision pruning at 100 tokens
 
-**Use reconstructed 576 for the one-point target.** Hybrid was 9.8% faster than reconstructed and 57.2% faster than dense, at an additional cost of 0.28 and 0.10 percentage points of Recall@1 relative to reconstructed. No calibration or reranking was used.
+**For the one-point target, prefer the [bridge checkpoint](#learned-residual-at-100-tokens).** Hybrid was 9.8% faster than reconstructed and 57.2% faster than dense, at an additional cost of 0.28 and 0.10 percentage points of Recall@1 relative to reconstructed. No calibration or reranking was used.
 
 | 100-token path | Median images/s over 3 passes | Text → image R@1 | Image → text R@1 | Change vs dense in points, same order |
 |---|---:|---:|---:|---:|

@@ -24,14 +24,14 @@ PLANS = {
 }
 
 
-def training_slice(path):
+def training_slice(path, count=384):
     import pyarrow.parquet as pq
 
     table = pq.ParquetFile(path)
-    batch = next(table.iter_batches(batch_size=384, columns=["image", "split"]), None)
+    batch = next(table.iter_batches(batch_size=count, columns=["image", "split"]), None)
     rows = [] if batch is None else batch.to_pylist()
-    if len(rows) != 384 or any(row["split"] != "train" for row in rows):
-        raise ValueError("Expected 384 images from the training split")
+    if len(rows) != count or any(row["split"] != "train" for row in rows):
+        raise ValueError(f"Expected {count} images from the training split")
     return [row["image"]["bytes"] for row in rows]
 
 
@@ -52,8 +52,8 @@ def gram_function(runner, grid):
     return mx.compile(forward)
 
 
-def collect_grams(runner, images):
-    """Measure inputs to the two output projections in every vision block."""
+def collect_grams(runner, images, make_function=gram_function):
+    """Sum per-batch statistics with a compiled function per image grid."""
     cache = {}
     total = None
 
@@ -65,7 +65,7 @@ def collect_grams(runner, images):
             x = mx.array(np.stack([arr for _, arr in batch]))
             grid = tuple(size // runner.patch_size for size in x.shape[1:3])
             if grid not in cache:
-                cache[grid] = gram_function(runner, grid)
+                cache[grid] = make_function(runner, grid)
             obs = cache[grid](x)
             if total is None:
                 total = obs

@@ -77,7 +77,7 @@ def add_calibration(results, embeddings, text, bank):
         }
 
 
-def main():
+def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parquet", type=Path)
     parser.add_argument("--passes", type=int, default=2)
@@ -98,20 +98,32 @@ def main():
         help="Compare a distilled selector at each fast patch limit",
     )
     parser.add_argument("--selector-mix", type=float, default=0.25)
+    parser.add_argument(
+        "--reference-selector",
+        type=Path,
+        help="Replace the heuristic baseline with a second checkpoint at the same patch limit",
+    )
     parser.add_argument("--batch-size", type=int, default=8)
     args = parser.parse_args()
     if args.passes < 1:
         parser.error("--passes must be positive")
     if args.selector and not args.fast_limits:
         parser.error("--selector requires --fast-limits")
-    rows = pq.read_table(args.parquet).to_pylist()
-    paths = [row["image"]["bytes"] for row in rows]
-    captions = [row[f"caption_{i}"] for row in rows for i in range(CAPTIONS)]
+    if args.reference_selector and not args.selector:
+        parser.error("--reference-selector requires --selector")
+    return args
+
+
+def make_runners(args):
     runners = {"dense": FastEmbeddingGemma2()}
     if args.fast_limits:
         for limit in args.fast_limits:
-            runners[f"limit_{limit}"] = FastEmbeddingGemma2(
-                fast_patch_limit=limit, reduction_layer=1
+            name = "reference" if args.reference_selector else "limit"
+            runners[f"{name}_{limit}"] = FastEmbeddingGemma2(
+                fast_patch_limit=limit,
+                reduction_layer=1,
+                patch_selector=args.reference_selector,
+                selector_mix=args.selector_mix,
             )
             if args.selector:
                 runners[f"learned_{limit}"] = FastEmbeddingGemma2(
@@ -125,6 +137,15 @@ def main():
             runners[f"adaptive_{percent}_layer_2"] = FastEmbeddingGemma2(
                 patch_reduction=percent / 100, reduction_layer=2
             )
+    return runners
+
+
+def main():
+    args = parse_args()
+    rows = pq.read_table(args.parquet).to_pylist()
+    paths = [row["image"]["bytes"] for row in rows]
+    captions = [row[f"caption_{i}"] for row in rows for i in range(CAPTIONS)]
+    runners = make_runners(args)
     text = runners["dense"].encode_texts(
         captions, prompt_name="SearchQuery", batch_size=64
     )
@@ -150,6 +171,11 @@ def main():
                     args.selector.read_bytes()
                 ).hexdigest()
                 if args.selector
+                else None,
+                "reference_selector_sha256": hashlib.sha256(
+                    args.reference_selector.read_bytes()
+                ).hexdigest()
+                if args.reference_selector
                 else None,
                 "selector_mix": args.selector_mix if args.selector else None,
                 "model": runners["dense"].repo_or_path,

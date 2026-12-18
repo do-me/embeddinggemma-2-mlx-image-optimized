@@ -225,5 +225,70 @@
         }
       }
     }
+  },
+  "concurrent_screen": {
+    "max_soft_tokens": 100,
+    "mlx": "BF16 reconstructed 576, batch 16, 8 workers",
+    "npu": "CoreAI, 100-token request on 140 signature, batch 16",
+    "split": "80 images assigned to CoreAI using sorted NumPy default_rng(42).choice(1000, size=80, replace=False), 920 to MLX. Same assignment for both dual passes. MLX-only passes use all 1000.",
+    "timing": "Separate warmed processes. Includes coordination and merging the image embeddings. Excludes startup, caption encoding and ranking.",
+    "runs": [
+      {
+        "mode": "mlx",
+        "images_per_second": 50.59045426153688,
+        "mlx_seconds": 19.76657091709785,
+        "litert_seconds": 0.0,
+        "recall_pct": {
+          "i2t_r1": 89.6,
+          "i2t_r5": 98.4,
+          "i2t_r10": 99.7,
+          "t2i_r1": 78.32,
+          "t2i_r5": 94.8,
+          "t2i_r10": 97.72
+        }
+      },
+      {
+        "mode": "dual",
+        "images_per_second": 31.52309528724035,
+        "mlx_seconds": 29.17082191701047,
+        "litert_seconds": 31.721603582846,
+        "recall_pct": {
+          "i2t_r1": 89.6,
+          "i2t_r5": 98.3,
+          "i2t_r10": 99.7,
+          "t2i_r1": 78.04,
+          "t2i_r5": 94.46,
+          "t2i_r10": 97.62
+        }
+      },
+      {
+        "mode": "dual",
+        "images_per_second": 31.490001952409578,
+        "mlx_seconds": 29.259919999865815,
+        "litert_seconds": 31.754922583000734,
+        "recall_pct": {
+          "i2t_r1": 89.6,
+          "i2t_r5": 98.3,
+          "i2t_r10": 99.7,
+          "t2i_r1": 78.04,
+          "t2i_r5": 94.46,
+          "t2i_r10": 97.62
+        }
+      },
+      {
+        "mode": "mlx",
+        "images_per_second": 51.176269494468166,
+        "mlx_seconds": 19.540306041948497,
+        "litert_seconds": 0.0,
+        "recall_pct": {
+          "i2t_r1": 89.6,
+          "i2t_r5": 98.4,
+          "i2t_r10": 99.7,
+          "t2i_r1": 78.32,
+          "t2i_r5": 94.8,
+          "t2i_r10": 97.72
+        }
+      }
+    ]
   }
 }

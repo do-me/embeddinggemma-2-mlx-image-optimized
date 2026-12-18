@@ -39,6 +39,15 @@ class PatchSelector:
         expected = {"in_proj": (768, 128), "out_proj": (64, 128)}
         if "projector_delta" in weights:
             expected["projector_delta"] = (512, 768)
+        if "block3_residual" in weights:
+            expected["block3_residual"] = (768, 768)
+            if (
+                "projector_delta" not in weights
+                or weights["block3_residual"].dtype != mx.bfloat16
+            ):
+                raise ValueError(
+                    "Block 3 requires a BF16 residual and fitted projector"
+                )
         if {k: v.shape for k, v in weights.items()} != expected:
             raise ValueError("Unexpected patch selector dimensions")
         if not all(mx.all(mx.isfinite(w)).item() for w in weights.values()):
