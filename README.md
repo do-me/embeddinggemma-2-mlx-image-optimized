@@ -17,7 +17,66 @@ Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each 
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
 
-### Choosing a token budget
+## Flickr8k retrieval and throughput
+
+**Use 140 tokens for a high-quality index and 100 for faster bulk ingestion.** The 100-token setting is experimental. It indexed the same images 2.99× as fast as 280, with a 2.58 percentage point drop in text-to-image Recall@1 and a 0.8 point drop in image-to-text Recall@1. For fine text, unusual crops or new domains, measure on your own queries before reducing resolution.
+
+| Budget | Images/s | Text → image R@1 | Text → image R@5 | Image → text R@1 | Calibrated text → image R@1 |
+|---:|---:|---:|---:|---:|---:|
+| 280 | 9.84 | 81.88% | 95.72% | 91.3% | 82.48% |
+| 140 | 21.43 | 80.60% | 95.30% | 91.0% | 80.88% |
+| 100 | 29.39 | 79.30% | 94.76% | 90.5% | 80.14% |
+| 70 | 46.37 | 76.08% | 93.52% | 87.7% | 77.16% |
+| 49 | 64.48 | 74.66% | 92.74% | 85.3% | 75.38% |
+
+One timed pass per budget over all 1,000 [Flickr8k test images](https://huggingface.co/datasets/intro/flickr8k) on an M3 Max 128 GiB, MLX 0.33.0, mlx-vlm 0.8.5, BF16, 768 dimensions, batch 8, 8 workers. Timing includes decoding JPEG bytes already in memory, resizing, bucket compilation and encoding. It excludes Parquet loading, text encoding, calibration and search. Budget order was 70, 140, 100, 49, 280. Queries are the 5,000 captions with SearchQuery. Each image has five correct captions. Scores use raw cosine except in the final column.
+
+[Detailed results](results/flickr8k_m3_max.json) include paired bootstrap intervals for differences from raw 280, resampling images with all five captions and keeping the gallery fixed. The 140-token text-to-image R@1 difference was −1.28 points (95% interval −2.14 to −0.32). The image-to-text difference was −0.3 points (−1.7 to +1.0). Calibration and reranking settings were explored on this benchmark, so those results need independent validation.
+
+### Optional calibration and reranking
+
+Following [nearest neighbor normalization](https://arxiv.org/abs/2410.24114), subtract a fraction of each image's mean similarity to its ten nearest independent training queries. We used the first caption from each of 6,000 training images and a weight of 0.25. Cache one float32 per image. Computing the penalties for 1,000 images took about 40 ms with precomputed training vectors. Use representative training queries from the target domain. This changes image ranking for text queries and leaves the stored embeddings intact.
+
+A second option is to rerank only close calls. The following example assumes at least five indexed images and normalized vectors. Use a vector index to get the candidate IDs and scores for large collections.
+
+```python
+import numpy as np
+from retrieval import query_bank_bias, refine_top1
+
+images = runner.encode_images(paths, max_soft_tokens=100, batch_size=8)
+bank = runner.encode_texts(training_queries, prompt_name="SearchQuery")
+bias = query_bank_bias(images, bank)
+
+queries = runner.encode_texts(search_terms, prompt_name="SearchQuery")
+scores = queries @ images.T - bias
+ids = np.argsort(-scores, axis=1)[:, :5]
+shortlist = np.take_along_axis(scores, ids, axis=1)
+
+def encode_candidates(indices):
+    return runner.encode_images([paths[i] for i in indices], max_soft_tokens=280, batch_size=8)
+
+winners = refine_top1(queries, ids, shortlist, encode_candidates, bank=bank)
+```
+
+With a margin below 0.02 between the first two calibrated scores, the callback re-encodes the five candidates at 280 tokens. The helper deduplicates IDs within a batch. For repeated searches, cache high-resolution vectors across batches. On the full test split starting at 100 tokens, 1,702 of 5,000 queries triggered refinement. The live run re-encoded 961 distinct images in 96.14 seconds and reached 82.46% text-to-image R@1. The precomputed simulation reached 82.40%. Batch composition can affect BF16 rounding. Including the 34.03 s first pass, the live run cost more than a single 101.64 s pass at 280. Use this option for sparse searches with access to originals. For a heavily queried collection, prefer one calibrated 280-token pass (82.48%).
+
+### Reproduction
+
+```bash
+curl -fL https://huggingface.co/api/datasets/intro/flickr8k/parquet/default/test/0.parquet -o test.parquet
+curl -fL https://huggingface.co/datasets/intro/flickr8k/resolve/main/train/metadata.csv -o train.csv
+uv run --extra retrieval python benchmark_retrieval.py test.parquet --train-csv train.csv
+```
+
+The benchmark uses precomputed 280-token vectors to simulate reranking and reports how many distinct images would require the second pass. The separate live check above uses the original JPEGs.
+
+### Kernel and patch reduction experiments
+
+We tested a second Metal kernel that combined post-branch RMSNorm, residual addition and the next RMSNorm. Warm GPU medians on an 8-image 4:3 batch were 52.08 vs 52.07 images/s at 70 tokens and 23.91 vs 23.92 at 140. The difference did not justify the added kernel.
+
+Inspired by [MaMe and MaRe](https://arxiv.org/abs/2604.13432), we also tested fixed spatial reductions inside each 3×3 pooling cell. Our local approximations differ from the full algorithm. We kept the original axial positions of representative patches. On the first 128 images and 640 captions, 140-token text-to-image R@1 was 93.75% before reduction. Replacing nine patches with four area-weighted averages after eight blocks reached 88.44% and increased warm GPU throughput from 23.92 to 32.30 images/s. Keeping four corners after four blocks reached 85.16% and 39.06 images/s. The screen uses a smaller gallery than the table above. Neither variant is enabled.
+
+### Earlier 43-image check
 
 The following small retrieval check used 43 square macOS user pictures converted to JPEG. Each filename stem was a candidate label encoded with `SearchQuery`. Counts are top-1 matches under raw cosine. The rates below isolate fusion and resolution changes **before** the streaming change. All runs used the same batch size and workers as above.
 
