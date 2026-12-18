@@ -71,13 +71,17 @@ class VisionTests(unittest.TestCase):
         projections[0].use_clipping = True
         self.assertEqual(pack_projections(layers), ())
         x = mx.random.normal((3, 27, 128)).astype(dtype)
-        actual = packed_heads(x, weights, attn, angles, 2)
         attn.q_proj, attn.k_proj, attn.v_proj = [p.linear for p in projections]
-        expected = _reference_heads(x, attn, angles, arch)
-        for a, b in zip(actual, expected, strict=True):
-            np.testing.assert_allclose(
-                np.asarray(a.astype(mx.float32)),
-                np.asarray(b.astype(mx.float32)),
-                atol=0.032,
-                rtol=0.01,
-            )
+        per_image = tuple(
+            mx.concatenate([angle, angle[:, ::-1], angle], axis=0) for angle in angles
+        )
+        for positions in (angles, per_image):
+            actual = packed_heads(x, weights, attn, positions, 2)
+            expected = _reference_heads(x, attn, positions, arch)
+            for a, b in zip(actual, expected, strict=True):
+                np.testing.assert_allclose(
+                    np.asarray(a.astype(mx.float32)),
+                    np.asarray(b.astype(mx.float32)),
+                    atol=0.032,
+                    rtol=0.01,
+                )

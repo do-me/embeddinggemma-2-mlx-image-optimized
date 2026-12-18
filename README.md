@@ -17,6 +17,53 @@ Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each 
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
 
+## Content-adaptive patch reduction on M3 Max
+
+For bulk indexing, use **100 tokens with 20% patch reduction** when a small recall tradeoff is acceptable. On the full Flickr8k test split, warm throughput increased from 34.93 to 41.34 images/s (+18.3%). Text-to-image Recall@1 fell 0.56 percentage points and image-to-text fell 0.10. Removing 25% instead cost 1.30 points on image-to-text.
+
+For **140 tokens with 25% reduction**, warm throughput increased from 23.73 to 30.68 images/s (+29.3%). Recall@1 fell 0.98 and 0.50 points respectively. This was the only setting with both a warm gain of at least 20% and observed losses of at most one point in both directions. The 95% paired intervals for the changes were −1.66 to −0.26 and −1.60 to +0.60 points. The true loss could exceed one point. If changing resolution is an option, dense 100 also deserves consideration. It was faster than adaptive 140 on the warm pass and trailed it by just 0.32 points on text-to-image with equal image-to-text R@1.
+
+```python
+from fast_eg2_mlx import FastEmbeddingGemma2
+
+runner = FastEmbeddingGemma2(patch_reduction=0.20, reduction_layer=2)
+vectors = runner.encode_images(paths, max_soft_tokens=100, batch_size=8, num_workers=8)
+```
+
+All figures below use BF16 on a 128 GiB M3 Max with MLX 0.33.0 and mlx-vlm 0.8.5. Pass 2 is the better estimate for sustained throughput. The first 100-token dense run was slower than the second and inflates the median gain for that budget.
+
+
+| Budget | Patches removed | Pass 1 img/s | Pass 2 img/s | Median gain | Text → image R@1 | Image → text R@1 | Text → image R@5 | Image → text R@5 |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 100 | 0% | 27.80 | 34.93 | — | 79.30% | 90.50% | 94.76% | 98.80% |
+| 100 | 20% | 39.98 | 41.34 | +29.6% | 78.74% | 90.40% | 94.66% | 98.60% |
+| 100 | 25% | 42.07 | 43.22 | +36.0% | 78.60% | 89.20% | 94.28% | 98.30% |
+| 140 | 0% | 23.71 | 23.73 | — | 80.60% | 91.00% | 95.30% | 98.50% |
+| 140 | 20% | 28.71 | 28.63 | +20.9% | 79.50% | 91.30% | 95.20% | 98.60% |
+| 140 | 25% | 30.12 | 30.68 | +28.2% | 79.62% | 90.50% | 94.88% | 98.60% |
+
+### How the adaptive path works
+
+After two of the sixteen vision blocks, one color of a checkerboard stays fixed. A Metal SIMD group compares each patch of the other color against its valid left, right, upper and lower neighbors, using cosine similarity over the 768 BF16 features with FP32 accumulation. The kernel returns the best score and neighbor. MLX sorts these scores per image, drops the most redundant patches and gathers the surviving features and their original 2D rotary positions. Every image in a batch keeps the same number of patches, but the locations depend on the image.
+
+Each retained patch stands in for itself and any neighbors assigned to it. Adding the log of this count to its attention scores gives it the weight of repeated identical keys. This approximation cannot recover distinct features at the removed positions. After the final vision block, the runner scatters the representative features back to their original grid locations by indexing, then performs the usual 3×3 spatial pooling. The language model sees the same sequence length and the output remains 768-dimensional.
+
+Use `patch_reduction=0.0` for the default dense path. The adaptive path requires Metal and accepts fractions up to 0.5. `reduction_layer` controls how many complete vision blocks precede pruning. Treat high fractions, different layers, OCR, small-object retrieval and other datasets as separate validation cases.
+
+### Reproduce the comparison
+
+Use the [Flickr8k test split](https://huggingface.co/datasets/intro/flickr8k) and run from the checkout.
+
+```bash
+curl -fL https://huggingface.co/api/datasets/intro/flickr8k/parquet/default/test/0.parquet -o test.parquet
+uv run --extra retrieval python benchmark_adaptive.py test.parquet --passes 2
+uv run python -m unittest -v
+```
+
+[Raw rates, recall, paired intervals and exploratory runs](results/adaptive_flickr8k.json). Every timed pass encodes all 1,000 JPEGs from memory with batch size 8 and 8 workers. Rates include decoding, resizing, bucket compilation and normalization. Model startup, Parquet loading, caption encoding and ranking are excluded. The first pass runs dense, 20%, 25%. The second reverses that order with warmed shape caches. Median gains compare the two rates for each setting with the two dense rates at the same budget. Two passes capture order effects only roughly.
+
+Retrieval uses the first pass, raw cosine, 5,000 SearchQuery captions and five correct captions per image. No calibration or reranking is applied. Paired 95% intervals resample 1,000 image groups with replacement 2,000 times, holding the gallery fixed. The same test set helped select the reduction settings, so these results are exploratory. Verify on a separate domain before changing a production index.
+
 ## Flickr8k retrieval and throughput
 
 **Use 140 tokens for a high-quality index and 100 for faster bulk ingestion.** The 100-token setting is experimental. It indexed the same images 2.99× as fast as 280, with a 2.58 percentage point drop in text-to-image Recall@1 and a 0.8 point drop in image-to-text Recall@1. For fine text, unusual crops or new domains, measure on your own queries before reducing resolution.

@@ -54,9 +54,19 @@ class FastEmbeddingGemma2:
         use_fast_rms_norm: bool = True,
         compile_forward: bool = True,
         fuse_vision: bool = True,
+        patch_reduction: float = 0.0,
+        reduction_layer: int = 2,
         quantize_vision_bits: int | None = None,
         quantize_vision_group_size: int = 64,
     ) -> None:
+        if not 0 <= patch_reduction <= 0.5:
+            raise ValueError("patch_reduction must be between 0 and 0.5")
+        if not isinstance(reduction_layer, int) or not 0 <= reduction_layer < 16:
+            raise ValueError("reduction_layer must be an integer in [0, 15]")
+        if patch_reduction and (
+            not mx.metal.is_available() or mx.default_device() != mx.gpu
+        ):
+            raise ValueError("Content-adaptive patch reduction requires a Metal GPU")
         self.repo_or_path = str(repo_or_path)
         self.model_path = get_model_path(self.repo_or_path)
         cfg = load_config(self.model_path)
@@ -77,7 +87,9 @@ class FastEmbeddingGemma2:
 
         mx.eval(self.model.parameters())
         self.prompts = self._load_prompts()
-        self._init_arch_constants(use_fast_rms_norm, fuse_vision)
+        self._init_arch_constants(
+            use_fast_rms_norm, fuse_vision, patch_reduction, reduction_layer
+        )
         self._vision_geom_cache: dict[tuple[int, int], tuple[mx.array, ...]] = {}
         self._compiled_image_fns: dict[
             tuple[Any, ...], Callable[[mx.array], mx.array]
@@ -98,7 +110,13 @@ class FastEmbeddingGemma2:
             json.loads(st_cfg_path.read_text(encoding="utf-8")).get("prompts", {})
         )
 
-    def _init_arch_constants(self, use_fast_rms_norm: bool, fuse_vision: bool) -> None:
+    def _init_arch_constants(
+        self,
+        use_fast_rms_norm: bool,
+        fuse_vision: bool,
+        patch_reduction: float,
+        reduction_layer: int,
+    ) -> None:
         vcfg = self.model.config.vision_config
         tcfg = self.model.config.text_config
         self.patch_size = int(vcfg.patch_size)
@@ -118,6 +136,8 @@ class FastEmbeddingGemma2:
             vis_root_hidden=int(vcfg.hidden_size) ** 0.5,
             dtype=self.dtype,
             use_fast_rms_norm=use_fast_rms_norm,
+            patch_reduction=patch_reduction,
+            reduction_layer=reduction_layer,
             packed_qkv=pack_projections(self.model.vision_tower.encoder.layers)
             if fuse_vision and use_fast_rms_norm and self.vis_head_dim == 64
             else (),

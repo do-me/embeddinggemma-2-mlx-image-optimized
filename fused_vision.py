@@ -33,7 +33,7 @@ def _head_kernel():
                 auto weight = proj == 0 ? qw : kw;
                 T x = T(a * inv * float(weight[i]));
                 T y = T(b * inv * float(weight[i + 16]));
-                uint pos = (token % L) * 32 + lane % 16;
+                uint pos = (token % (cx_shape[1] * cx_shape[0])) * 32 + lane % 16;
                 T c = lane < 16 ? cx[pos] : cy[pos];
                 T s = lane < 16 ? sx[pos] : sy[pos];
                 auto out = proj == 0 ? q : k;
@@ -62,7 +62,7 @@ def packed_heads(
             *angles,
             mx.array(attn.q_norm.eps),
         ],
-        template=[("H", heads), ("L", length), ("T", x.dtype)],
+        template=[("H", heads), ("T", x.dtype)],
         grid=(packed.size // 2, 1, 1),
         threadgroup=(256, 1, 1),
         output_shapes=[shape] * 3,

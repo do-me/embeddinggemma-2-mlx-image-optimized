@@ -16,6 +16,7 @@ from mlx import nn
 from mlx_vlm.models.pooling import normalize_embeddings
 from PIL import Image, ImageFile
 
+from adaptive_vision import attention_bias, patch_routes
 from fused_vision import packed_heads
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
@@ -32,6 +33,8 @@ class VisionArch:
     dtype: mx.Dtype
     use_fast_rms_norm: bool = True
     packed_qkv: tuple[mx.array, ...] = ()
+    patch_reduction: float = 0.0
+    reduction_layer: int = 2
 
 
 def rotate_half(x: mx.array) -> mx.array:
@@ -138,25 +141,36 @@ def vision_forward_unpadded(
     )
     h = model.vision_tower.patch_embedder.input_proj(patches) + pos_emb
 
+    angles = geom[1:]
+    restore = None
+    bias = None
     for index, layer in enumerate(model.vision_tower.encoder.layers):
+        if arch.patch_reduction and index == arch.reduction_layer:
+            chosen, restore = patch_routes(h, p_w, arch.patch_reduction)
+            h = mx.take_along_axis(h, chosen[..., None], axis=1)
+            angles = tuple(t[0, chosen] for t in angles)
+            bias = attention_bias(restore, h.shape[1], h.dtype)
+
         normed = layer.input_layernorm(h)
         attn = layer.self_attn
         if arch.packed_qkv:
             q, k_t, v = packed_heads(
-                normed, arch.packed_qkv[index], attn, geom[1:], arch.vis_heads
+                normed, arch.packed_qkv[index], attn, angles, arch.vis_heads
             )
         else:
-            q, k_t, v = _reference_heads(normed, attn, geom[1:], arch)
+            q, k_t, v = _reference_heads(normed, attn, angles, arch)
 
-        attn_out = mx.fast.scaled_dot_product_attention(q, k_t, v, scale=1.0)
+        attn_out = mx.fast.scaled_dot_product_attention(q, k_t, v, scale=1.0, mask=bias)
         attn_out = attn.o_proj(
-            attn_out.transpose(0, 2, 1, 3).reshape(batch_sz, p_h * p_w, -1)
+            attn_out.transpose(0, 2, 1, 3).reshape(batch_sz, h.shape[1], -1)
         )
         h = h + layer.post_attention_layernorm(attn_out)
 
         ffw = layer.mlp(layer.pre_feedforward_layernorm(h))
         h = h + layer.post_feedforward_layernorm(ffw)
 
+    if restore is not None:
+        h = mx.take_along_axis(h, restore[..., None], axis=1)
     n_soft = (p_h // k) * (p_w // k)
     pooled = (
         h.reshape(batch_sz, p_h // k, k, p_w // k, k, arch.vis_hidden)
