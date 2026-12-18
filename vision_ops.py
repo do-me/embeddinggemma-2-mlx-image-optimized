@@ -125,6 +125,11 @@ def _reference_heads(
     return q, k_t, v
 
 
+def _gram(x: mx.array) -> mx.array:
+    flat = x.reshape(-1, x.shape[-1]).astype(mx.float32)
+    return flat.T @ flat
+
+
 def vision_hidden_states(
     model: Any,
     pixels_u8: mx.array,
@@ -133,8 +138,11 @@ def vision_hidden_states(
     arch: VisionArch,
     *,
     capture: tuple[int, ...] = (),
+    collect_grams: bool = False,
 ) -> tuple[mx.array, mx.array | None, tuple[mx.array, ...]]:
-    """Run the vision tower and optionally capture states after 1-based blocks."""
+    """Capture 1-based block outputs or alternating attention and MLP input Grams."""
+    if collect_grams and (capture or arch.fast_patch_limit is None):
+        raise ValueError("Gram collection requires the fast path without state capture")
     p_h, p_w = grid_hw
     states = []
     pos_emb = geom[0]
@@ -170,16 +178,17 @@ def vision_hidden_states(
         normed = layer.input_layernorm(h)
         attn = layer.self_attn
         if arch.packed_qkv:
-            q, k_t, v = packed_heads(
-                normed, arch.packed_qkv[index], attn, angles, arch.vis_heads
-            )
+            packed = arch.packed_qkv[index]
+            heads = packed.shape[0] // (3 * arch.vis_head_dim)
+            q, k_t, v = packed_heads(normed, packed, attn, angles, heads)
         else:
             q, k_t, v = _reference_heads(normed, attn, angles, arch)
 
         attn_out = mx.fast.scaled_dot_product_attention(q, k_t, v, scale=1.0, mask=bias)
-        attn_out = attn.o_proj(
-            attn_out.transpose(0, 2, 1, 3).reshape(batch_sz, h.shape[1], -1)
-        )
+        attn_out = attn_out.transpose(0, 2, 1, 3).reshape(batch_sz, h.shape[1], -1)
+        if collect_grams:
+            states.append(_gram(attn_out))
+        attn_out = attn.o_proj(attn_out)
         h = h + layer.post_attention_layernorm(attn_out)
 
         features = layer.pre_feedforward_layernorm(h)
@@ -187,9 +196,10 @@ def vision_hidden_states(
             ffw = layer.mlp(features)
         else:
             mlp = layer.mlp
-            ffw = mlp.down_proj(
-                gated_gelu(mlp.gate_proj(features), mlp.up_proj(features))
-            )
+            hidden = gated_gelu(mlp.gate_proj(features), mlp.up_proj(features))
+            if collect_grams:
+                states.append(_gram(hidden))
+            ffw = mlp.down_proj(hidden)
         h = h + layer.post_feedforward_layernorm(ffw)
 
         if index + 1 in capture:

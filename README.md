@@ -13,11 +13,12 @@ These configurations use the same [MLX BF16 base model](https://huggingface.co/m
 | Highest measured Flickr8k recall, fine details, existing 280-token indexes | [Dense 280](#flickr8k-retrieval-and-throughput), the image API default | 9.84 | 81.88% | 91.30% |
 | General photo search and mixed collections | [Dense 140](#content-adaptive-patch-reduction-on-m3-max) | 23.73 | 80.60% | 91.00% |
 | Faster bulk indexing without extra weights | [100 with 20% patch reduction](#content-adaptive-patch-reduction-on-m3-max), after block 2 | 41.34 | 78.74% | 90.40% |
-| High-volume photo ingestion with about a one-point loss versus dense 100 | [100 with reconstructed selector](#reconstructing-dense-vision-features-at-100-tokens), 576 patches | 49.99 | 78.32% | 89.60% |
+| High-volume photo ingestion with about a one-point loss versus dense 100 | [100 with reconstructed selector](#reconstructing-dense-vision-features-at-100-tokens), 576 patches | 50.825 | 78.32% | 89.60% |
+| Faster bulk indexing with a one-time fit and a slightly larger loss | [Hybrid width pruning](#structured-vision-pruning-at-100-tokens), 100 tokens | 55.80 | 78.04% | 89.50% |
 | Higher throughput without selector weights, larger recall loss acceptable | [100 with heuristic selection](#fast-100-token-indexing-on-m3-max), 544 patches | 53.54 | 77.62% | 89.60% |
 | Rough first pass where missed matches are cheap | [Dense 49](#flickr8k-retrieval-and-throughput), experimental | 64.48 | 74.66% | 85.30% |
 
-Rates are guides from separate M3 Max runs on the same 1,000 Flickr8k test images and 5,000 captions. The table uses raw cosine, 8 workers and 768 dimensions. Dense 280 and 49 use a single pass, 140 and the 20% setting use a warm pass, and the two fixed patch limits use three-pass medians. Use the linked paired comparisons for speedups. The standard batches were 8 for dense and fractional reduction, 16 for fixed limits.
+Rates are guides from separate M3 Max runs on the same 1,000 Flickr8k test images and 5,000 captions. The table uses raw cosine, 8 workers and 768 dimensions. Dense 280 and 49 use a single pass, 140 and the 20% setting use a warm pass, and the fixed patch limits use three-pass medians. Use the linked paired comparisons for speedups. The standard batches were 8 for dense and fractional reduction, 16 for fixed limits.
 
 ### Other constraints
 
@@ -71,6 +72,59 @@ Record the model, token budget, selector, output dimension and prompt with each 
 Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each run decoded and resized 96 JPEGs from paths, including output normalization. We resized eight macOS sample pictures to 4032 × 3024, saved them at JPEG quality 94 and repeated the list twelve times. This exercises the decoder on large files with a warm filesystem cache. Mixed aspect ratios, cold compilation and long jobs with existing chunk prefetch can yield different gains. [Raw runs](results/m3_max_fusion.json).
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
+
+## Structured vision pruning at 100 tokens
+
+**Use reconstructed 576 for the one-point target.** Hybrid was 9.8% faster than reconstructed and 57.2% faster than dense, at an additional cost of 0.28 and 0.10 percentage points of Recall@1 relative to reconstructed. No calibration or reranking was used.
+
+| 100-token path | Median images/s over 3 passes | Text → image R@1 | Image → text R@1 | Change vs dense in points, same order |
+|---|---:|---:|---:|---:|
+| Dense | 35.504 | 79.28% | 90.50% | — |
+| Reconstructed 576 | 50.825 | 78.32% | 89.60% | −0.96 / −0.90 |
+| Tapered | 53.875 | 77.98% | 89.50% | −1.30 / −1.00 |
+| Hybrid | 55.803 | 78.04% | 89.50% | −1.24 / −1.00 |
+| Uniform | 56.370 | 77.86% | 88.50% | −1.42 / −2.00 |
+
+The reconstructed path cleared both targets in this run. Earlier measurements straddled 50 images/s. Its paired 95% recall intervals relative to dense were −1.86 to −0.06 and −2.20 to +0.50 points, so losses over one point remain plausible.
+
+Each variant starts with the same reconstructed 576-patch checkpoint. The feed-forward layers normally have 3,072 internal channels. **Tapered** removes 512 channels from blocks 1–6 and 128 from blocks 7–16. **Hybrid** removes 1,024 channels in blocks 1–6, 768 in block 16, and two of twelve attention heads in blocks 1–3. **Uniform** removes 512 channels in all 16 blocks. All keep 768-dimensional output vectors and use the original text encoder.
+
+To decide what to remove, we measured the inputs to the attention and feed-forward output projections on the first 384 images of Flickr8k training shard 0. The fitting script estimates the output error of removing each channel or complete head, then refits the retained weights jointly with ridge regression. This uses smaller dense matrix multiplies. We adapted the [least-squares recovery idea from recent FFN pruning research](https://arxiv.org/abs/2612.05711) to gated vision layers and grouped attention heads.
+
+[Full results](results/width_flickr8k.json) include one-pass development screens, test rates, preparation times and paired intervals. The test comparison used the 128 GB M3 Max, BF16, batch 16 and 8 workers. Each pass timed 1,000 in-memory JPEGs through normalized output. Model loading, fitting, caption encoding and ranking were excluded. Pass two reversed the order. Scores use first-pass raw cosine against all 5,000 SearchQuery captions. The original patch heuristic used this test split during development, so small differences deserve validation on an independent collection.
+
+### Fit once and reuse
+
+Run from the checkout. The training shard is only needed to fit the widths. The example saves the fitted projections and channel indices under `build/width`.
+
+```bash
+base=https://huggingface.co/api/datasets/intro/flickr8k/parquet/default
+curl -fL "$base/train/0.parquet" -o train0.parquet
+uv run --extra retrieval python compress_vision.py train0.parquet \
+    --plan hybrid --output build/width/hybrid.safetensors
+```
+
+Later jobs only need the cached file, the checkout with the reconstructed selector and the MLX base model.
+
+```python
+from compress_vision import load_compressed
+
+runner = load_compressed("build/width/hybrid.safetensors")
+vectors = runner.encode_images(paths, max_soft_tokens=100, batch_size=16, num_workers=8)
+```
+
+To reproduce the paired comparison, run the following after downloading the training shard. Add `--save-dir build/width` to cache all three variants, replacing files with matching names.
+
+```bash
+curl -fL "$base/test/0.parquet" -o test.parquet
+uv run --extra retrieval python benchmark_width.py train0.parquet test.parquet \
+    --plans tapered hybrid uniform --passes 3
+```
+
+### Other approaches screened
+
+- **Depth reduction.** Inspired by [ViT depth pruning](https://arxiv.org/abs/2610.15005), we fit linear residuals on 256 training images. On the 1,000-image development split, replacing blocks 3 and 4 reached 56.22 images/s with 77.54% / 88.70% R@1. Skipping those blocks outright gave 56.74 images/s and only 63.48% / 72.60%. Replacing just block 3 looked more promising at 53.30 images/s and 78.64% / 89.10%. These development scores are separate from the test table.
+- **Faster matrix products.** We tried one Strassen–Winograd step with custom Metal packing and unpacking, motivated by [DropKS](https://arxiv.org/abs/2612.03052). This was a standalone BF16 microbenchmark using 9,216 rows. Median time for the 768 → 3,072 projection increased from 3.440 to 3.510 ms. The reverse projection tied at about 3.46 ms. Relative error against FP32 increased roughly 4.6×. We kept MLX matrix multiplication.
 
 ## Reconstructing dense vision features at 100 tokens
 
