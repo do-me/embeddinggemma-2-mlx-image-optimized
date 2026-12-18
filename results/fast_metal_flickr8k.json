@@ -1,0 +1,673 @@
+{
+  "images": 1000,
+  "data": "intro/flickr8k test",
+  "model": "mlx-community/embeddinggemma-2-bf16",
+  "prompt": "SearchQuery",
+  "workers": 8,
+  "reduction_layer": 1,
+  "attention_mass_correction": true,
+  "captions": 5000,
+  "batch_size": 16,
+  "passes": 3,
+  "results": {
+    "100": {
+      "dense": {
+        "images_per_second": [
+          34.819,
+          35.579,
+          35.537
+        ],
+        "median_speedup": 1.0,
+        "median_images_per_second": 35.537,
+        "mean_cosine": 1.0,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 90.5,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.8,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 79.28,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.86,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "image_bias_seconds": 0.04065,
+        "calibrated_vs_calibrated_dense": {
+          "i2t_r1": {
+            "recall_pct": 92.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.8,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.5,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 80.06,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 95.08,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 98.04,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "limit_576": {
+        "images_per_second": [
+          49.616,
+          50.968,
+          50.986
+        ],
+        "median_speedup": 1.4342,
+        "median_images_per_second": 50.968,
+        "mean_cosine": 0.981151,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 89.6,
+            "delta_pp": -0.9,
+            "paired_95pct_pp": [
+              -2.4,
+              0.6
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.7,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -0.6,
+              0.4
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.6,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -0.5,
+              0.2
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.1,
+            "delta_pp": -1.18,
+            "paired_95pct_pp": [
+              -2.06,
+              -0.28
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.42,
+            "delta_pp": -0.28,
+            "paired_95pct_pp": [
+              -0.72,
+              0.14
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.62,
+            "delta_pp": -0.24,
+            "paired_95pct_pp": [
+              -0.6,
+              0.1
+            ]
+          }
+        },
+        "image_bias_seconds": 0.03972,
+        "calibrated_vs_calibrated_dense": {
+          "i2t_r1": {
+            "recall_pct": 91.4,
+            "delta_pp": -1.3,
+            "paired_95pct_pp": [
+              -2.5,
+              -0.1
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.5,
+            "delta_pp": -0.3,
+            "paired_95pct_pp": [
+              -0.8,
+              0.2
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.2,
+            "paired_95pct_pp": [
+              -0.2,
+              0.6
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.84,
+            "delta_pp": -1.22,
+            "paired_95pct_pp": [
+              -2.04,
+              -0.42
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.9,
+            "delta_pp": -0.18,
+            "paired_95pct_pp": [
+              -0.6,
+              0.26
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.64,
+            "delta_pp": -0.4,
+            "paired_95pct_pp": [
+              -0.74,
+              -0.06
+            ]
+          }
+        }
+      },
+      "limit_560": {
+        "images_per_second": [
+          50.891,
+          51.524,
+          51.836
+        ],
+        "median_speedup": 1.4499,
+        "median_images_per_second": 51.524,
+        "mean_cosine": 0.979353,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 89.5,
+            "delta_pp": -1.0,
+            "paired_95pct_pp": [
+              -2.4,
+              0.4
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.5,
+            "delta_pp": -0.3,
+            "paired_95pct_pp": [
+              -1.0,
+              0.3
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.6,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -0.5,
+              0.2
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 77.82,
+            "delta_pp": -1.46,
+            "paired_95pct_pp": [
+              -2.36,
+              -0.54
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.42,
+            "delta_pp": -0.28,
+            "paired_95pct_pp": [
+              -0.76,
+              0.18
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.52,
+            "delta_pp": -0.34,
+            "paired_95pct_pp": [
+              -0.74,
+              0.02
+            ]
+          }
+        },
+        "image_bias_seconds": 0.03941,
+        "calibrated_vs_calibrated_dense": {
+          "i2t_r1": {
+            "recall_pct": 91.6,
+            "delta_pp": -1.1,
+            "paired_95pct_pp": [
+              -2.3,
+              0.1
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.5,
+            "delta_pp": -0.3,
+            "paired_95pct_pp": [
+              -0.9,
+              0.3
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.2,
+            "paired_95pct_pp": [
+              -0.2,
+              0.6
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.62,
+            "delta_pp": -1.44,
+            "paired_95pct_pp": [
+              -2.28,
+              -0.6
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.58,
+            "delta_pp": -0.5,
+            "paired_95pct_pp": [
+              -0.98,
+              -0.02
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.62,
+            "delta_pp": -0.42,
+            "paired_95pct_pp": [
+              -0.82,
+              -0.04
+            ]
+          }
+        }
+      },
+      "limit_544": {
+        "images_per_second": [
+          52.462,
+          53.536,
+          53.54
+        ],
+        "median_speedup": 1.5065,
+        "median_images_per_second": 53.536,
+        "mean_cosine": 0.977149,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 89.6,
+            "delta_pp": -0.9,
+            "paired_95pct_pp": [
+              -2.4,
+              0.6
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.5,
+            "delta_pp": -0.3,
+            "paired_95pct_pp": [
+              -0.9,
+              0.3
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              -0.4,
+              0.4
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 77.62,
+            "delta_pp": -1.66,
+            "paired_95pct_pp": [
+              -2.581,
+              -0.7
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.06,
+            "delta_pp": -0.64,
+            "paired_95pct_pp": [
+              -1.16,
+              -0.16
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.38,
+            "delta_pp": -0.48,
+            "paired_95pct_pp": [
+              -0.88,
+              -0.1
+            ]
+          }
+        },
+        "image_bias_seconds": 0.03919,
+        "calibrated_vs_calibrated_dense": {
+          "i2t_r1": {
+            "recall_pct": 91.4,
+            "delta_pp": -1.3,
+            "paired_95pct_pp": [
+              -2.6,
+              0.0
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.6,
+            "delta_pp": -0.2,
+            "paired_95pct_pp": [
+              -0.8,
+              0.4
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.2,
+            "paired_95pct_pp": [
+              -0.2,
+              0.6
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.32,
+            "delta_pp": -1.74,
+            "paired_95pct_pp": [
+              -2.6,
+              -0.86
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.58,
+            "delta_pp": -0.5,
+            "paired_95pct_pp": [
+              -0.96,
+              -0.02
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.46,
+            "delta_pp": -0.58,
+            "paired_95pct_pp": [
+              -0.96,
+              -0.22
+            ]
+          }
+        }
+      }
+    }
+  },
+  "device": "Apple M3 Max 128 GB",
+  "mlx": "0.33.0",
+  "mlx_vlm": "0.8.5",
+  "precision": "BF16",
+  "test_parquet_sha256": "7eba78d0c3110f723d832e0e063c8bc47a940f47ff3324b6bcc49a31b980100b",
+  "timing": "JPEG bytes in memory through normalized output including decode, resizing and compilation. Excludes model and data loading, text encoding, calibration and scoring. Reversed order on pass two.",
+  "evaluation": "First pass, all 1000 images and 5000 captions. Paired bootstrap over 2000 resamples of image groups with the gallery fixed. Exploratory, same split used for tuning.",
+  "calibration": "Separate results subtract 0.25 times the mean similarity to the 10 nearest of 6000 training captions (caption_0) for both images and captions.",
+  "additional_single_pass_screens": {
+    "note": "Prototype variants, each on the entire test split at a 100-token budget with raw cosine. Throughput includes compilation and is sensitive to machine load. Two-stage experiments reuse the first ranking where the grid exceeds the initial target.",
+    "runs": [
+      {
+        "variant": "patch target and center weight only",
+        "target": 576,
+        "center_weight": 0.5,
+        "batch_size": 16,
+        "images_per_second": 46.843,
+        "t2i_r1_pct": 77.58,
+        "i2t_r1_pct": 89.7
+      },
+      {
+        "variant": "patch target and center weight only",
+        "target": 576,
+        "center_weight": 0.75,
+        "batch_size": 16,
+        "images_per_second": 42.794,
+        "t2i_r1_pct": 77.56,
+        "i2t_r1_pct": 89.2
+      },
+      {
+        "variant": "Lanczos",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 44.618,
+        "t2i_r1_pct": 78.22,
+        "i2t_r1_pct": 89.1
+      },
+      {
+        "variant": "Lanczos",
+        "target": 576,
+        "center_weight": 0.5,
+        "batch_size": 16,
+        "images_per_second": 47.907,
+        "t2i_r1_pct": 77.4,
+        "i2t_r1_pct": 88.6
+      },
+      {
+        "variant": "patch target and center weight only",
+        "target": 592,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 45.477,
+        "t2i_r1_pct": 78.28,
+        "i2t_r1_pct": 89.6
+      },
+      {
+        "variant": "prune before first MLP",
+        "target": 592,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 48.932,
+        "t2i_r1_pct": 77.6,
+        "i2t_r1_pct": 89.6
+      },
+      {
+        "variant": "prune before first MLP",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 50.655,
+        "t2i_r1_pct": 77.74,
+        "i2t_r1_pct": 89.3
+      },
+      {
+        "variant": "FP32 pixel scaling",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 48.209,
+        "t2i_r1_pct": 78.0,
+        "i2t_r1_pct": 89.4
+      },
+      {
+        "variant": "crop to fit grid",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 42.348,
+        "t2i_r1_pct": 77.62,
+        "i2t_r1_pct": 89.0
+      },
+      {
+        "variant": "crop 3% off each edge",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 42.866,
+        "t2i_r1_pct": 76.9,
+        "i2t_r1_pct": 89.0
+      },
+      {
+        "variant": "crop 5% off each edge",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 50.345,
+        "t2i_r1_pct": 77.6,
+        "i2t_r1_pct": 89.4
+      },
+      {
+        "variant": "match first rotated attention keys",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 49.674,
+        "t2i_r1_pct": 76.2,
+        "i2t_r1_pct": 87.9
+      },
+      {
+        "variant": "match first attention values",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 50.318,
+        "t2i_r1_pct": 77.02,
+        "i2t_r1_pct": 89.1
+      },
+      {
+        "variant": "subtract positional embedding for matching",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 49.985,
+        "t2i_r1_pct": 78.08,
+        "i2t_r1_pct": 89.5
+      },
+      {
+        "variant": "scale log mass by 0.75",
+        "target": 576,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 50.286,
+        "t2i_r1_pct": 77.94,
+        "i2t_r1_pct": 89.2
+      },
+      {
+        "variant": "reduce again to 512 after block 8",
+        "target": 640,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 49.773,
+        "t2i_r1_pct": 77.52,
+        "i2t_r1_pct": 88.6
+      },
+      {
+        "variant": "reduce again to 512 after block 8 with mean merging",
+        "target": 640,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 45.989,
+        "t2i_r1_pct": 77.62,
+        "i2t_r1_pct": 89.1
+      },
+      {
+        "variant": "reduce again to 512 after block 11 with 50% mean blending",
+        "target": 608,
+        "center_weight": 0.25,
+        "batch_size": 16,
+        "images_per_second": 43.938,
+        "t2i_r1_pct": 77.84,
+        "i2t_r1_pct": 89.7
+      }
+    ]
+  },
+  "train_csv_sha256": "1433edf3b9ff638e8504adee125bc76924b5676de71bc43be264892140931d22",
+  "image_bias_repeat": {
+    "note": "Independent 576-patch repeat including per-image offsets in all timed passes. Training caption bank cached, no caption bias. First-pass recall.",
+    "passes": [
+      {
+        "images_per_second": 49.588,
+        "encoding_s": 20.12433,
+        "image_bias_s": 0.04183
+      },
+      {
+        "images_per_second": 50.725,
+        "encoding_s": 19.67411,
+        "image_bias_s": 0.0399
+      },
+      {
+        "images_per_second": 50.401,
+        "encoding_s": 19.80171,
+        "image_bias_s": 0.03935
+      }
+    ],
+    "median_images_per_second": 50.401,
+    "raw_recall_pct": {
+      "i2t_r1": 89.6,
+      "i2t_r5": 98.7,
+      "i2t_r10": 99.6,
+      "t2i_r1": 78.1,
+      "t2i_r5": 94.42,
+      "t2i_r10": 97.62
+    },
+    "image_bias_only_recall_pct": {
+      "i2t_r1": 89.6,
+      "i2t_r5": 98.7,
+      "i2t_r10": 99.6,
+      "t2i_r1": 78.84,
+      "t2i_r5": 94.9,
+      "t2i_r10": 97.64
+    }
+  }
+}

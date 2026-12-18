@@ -39,13 +39,21 @@ def _match():
             float sim = simd_sum(xy) * metal::rsqrt(metal::max(simd_sum(xx)*simd_sum(yy),1.e-20f));
             if (sim > best) {best = sim; nearest = neighbor;}
         }
-        if (lane==0) {scores[row]=best; matches[row]=nearest;}
+        if (lane==0) {
+            if (CENTER) {
+                float dx = float(col) / float(W - 1) - 0.5f;
+                float dy = float(y) / float(L / W - 1) - 0.5f;
+                best += 0.25f * (dx*dx + dy*dy);
+            }
+            scores[row] = best;
+            matches[row] = nearest;
+        }
       """,
     )
 
 
 def patch_routes(
-    hidden: mx.array, width: int, fraction: float
+    hidden: mx.array, width: int, fraction: float, *, preserve_center: bool = False
 ) -> tuple[mx.array, mx.array]:
     """Map packed positions to original patch IDs and each patch back to a packed slot."""
     batch, length, channels = hidden.shape
@@ -64,6 +72,7 @@ def patch_routes(
     count = candidates.size
     scores, neighbors = _match()(
         inputs=[hidden, candidates, mx.array(width)],
+        template=[("CENTER", preserve_center)],
         grid=(batch * count * 32, 1, 1),
         threadgroup=(128, 1, 1),
         output_shapes=[(batch, count)] * 2,

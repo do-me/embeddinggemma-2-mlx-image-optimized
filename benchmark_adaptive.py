@@ -1,6 +1,7 @@
 """Paired dense and adaptive runs on the Flickr8k test split."""
 
 import argparse
+import csv
 import json
 import sys
 from pathlib import Path
@@ -12,9 +13,10 @@ import pyarrow.parquet as pq
 
 from benchmark_retrieval import CAPTIONS, paired_stats, recall_hits
 from fast_eg2_mlx import FastEmbeddingGemma2
+from retrieval import query_bank_bias
 
 
-def compare(runners, paths, text, tokens, passes, batch_size):
+def compare(runners, paths, text, tokens, passes, batch_size, bank=None):
     rates = {name: [] for name in runners}
     embeddings = {}
     for trial in range(passes):
@@ -51,13 +53,44 @@ def compare(runners, paths, text, tokens, passes, batch_size):
                 key: paired_stats(hit, baseline[key]) for key, hit in hits.items()
             },
         }
+    if bank is not None:
+        add_calibration(results, embeddings, text, bank)
     return results
+
+
+def add_calibration(results, embeddings, text, bank):
+    text_bias = query_bank_bias(text, bank)
+    calibrated = {}
+    for name, vectors in embeddings.items():
+        start = perf_counter()
+        image_bias = query_bank_bias(vectors, bank)
+        results[name]["image_bias_seconds"] = round(perf_counter() - start, 5)
+        scores = vectors @ text.T
+        calibrated[name] = recall_hits(
+            scores - image_bias[:, None] - text_bias[None, :]
+        )
+    for name, hits in calibrated.items():
+        results[name]["calibrated_vs_calibrated_dense"] = {
+            key: paired_stats(hit, calibrated["dense"][key])
+            for key, hit in hits.items()
+        }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("parquet", type=Path)
     parser.add_argument("--passes", type=int, default=2)
+    parser.add_argument(
+        "--fast-limits",
+        type=int,
+        nargs="+",
+        help="Run the fused fixed patch targets at 100 tokens instead of the fractional sweep",
+    )
+    parser.add_argument(
+        "--train-csv",
+        type=Path,
+        help="Optional training caption bank for a separate calibrated comparison",
+    )
     parser.add_argument("--batch-size", type=int, default=8)
     args = parser.parse_args()
     if args.passes < 1:
@@ -65,22 +98,31 @@ def main():
     rows = pq.read_table(args.parquet).to_pylist()
     paths = [row["image"]["bytes"] for row in rows]
     captions = [row[f"caption_{i}"] for row in rows for i in range(CAPTIONS)]
-    runners = {
-        "dense": FastEmbeddingGemma2(),
-        "adaptive_20_layer_2": FastEmbeddingGemma2(
-            patch_reduction=0.20, reduction_layer=2
-        ),
-        "adaptive_25_layer_2": FastEmbeddingGemma2(
-            patch_reduction=0.25, reduction_layer=2
-        ),
-    }
+    runners = {"dense": FastEmbeddingGemma2()}
+    if args.fast_limits:
+        for limit in args.fast_limits:
+            runners[f"limit_{limit}"] = FastEmbeddingGemma2(
+                fast_patch_limit=limit, reduction_layer=1
+            )
+    else:
+        for percent in (20, 25):
+            runners[f"adaptive_{percent}_layer_2"] = FastEmbeddingGemma2(
+                patch_reduction=percent / 100, reduction_layer=2
+            )
     text = runners["dense"].encode_texts(
         captions, prompt_name="SearchQuery", batch_size=64
     )
+    bank = None
+    if args.train_csv:
+        with args.train_csv.open(encoding="utf-8", newline="") as stream:
+            training_queries = [row["caption_0"] for row in csv.DictReader(stream)]
+        bank = runners["dense"].encode_texts(
+            training_queries, prompt_name="SearchQuery", batch_size=64
+        )
     results = {}
-    for tokens in (100, 140):
+    for tokens in (100,) if args.fast_limits else (100, 140):
         results[tokens] = compare(
-            runners, paths, text, tokens, args.passes, args.batch_size
+            runners, paths, text, tokens, args.passes, args.batch_size, bank
         )
     print(
         json.dumps(
@@ -90,7 +132,7 @@ def main():
                 "model": runners["dense"].repo_or_path,
                 "prompt": "SearchQuery",
                 "workers": 8,
-                "reduction_layer": 2,
+                "reduction_layer": 1 if args.fast_limits else 2,
                 "attention_mass_correction": True,
                 "captions": len(captions),
                 "batch_size": args.batch_size,

@@ -17,6 +17,55 @@ Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each 
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
 
+## Fast 100-token indexing on M3 Max
+
+The highest-recall setting above 50 images/s in the three-pass sweep kept **576 internal patches** after the first vision block. It processed **50.97 images/s** at the median (+43.4%). Raw cosine Recall@1 fell **1.18 percentage points** for text → image and **0.90** for image → text. For a strict one-point limit in both directions, the earlier 20% reduction below remains the more conservative choice.
+
+| Patch target | Pass 1 / 2 / 3 img/s | Median img/s | Text → image R@1 | Image → text R@1 | Text → image R@5 | Image → text R@5 |
+|---:|---:|---:|---:|---:|---:|---:|
+| Dense | 34.82 / 35.58 / 35.54 | 35.54 | 79.28% | 90.50% | 94.70% | 98.80% |
+| 576 | 49.62 / 50.97 / 50.99 | 50.97 | 78.10% | 89.60% | 94.42% | 98.70% |
+| 560 | 50.89 / 51.52 / 51.84 | 51.52 | 77.82% | 89.50% | 94.42% | 98.50% |
+| 544 | 52.46 / 53.54 / 53.54 | 53.54 | 77.62% | 89.60% | 94.06% | 98.50% |
+
+```python
+from fast_eg2_mlx import FastEmbeddingGemma2
+
+runner = FastEmbeddingGemma2(fast_patch_limit=576, reduction_layer=1)
+vectors = runner.encode_images(paths, max_soft_tokens=100, batch_size=16, num_workers=8)
+```
+
+This opt-in path requires dense BF16 weights and Metal. It keeps the original aspect buckets and 100-soft-token budget. The checkerboard protects at least half the patches. Smaller grids keep all patches when the target exceeds the grid size. Routing favors the center by adding a quarter of the squared distance from the center in unit image coordinates to the removal score. This can hurt peripheral details. The retained patches carry the attention mass of their neighbors.
+
+Three more Metal kernels fuse restoration with 3×3 pooling, GELU with the gate product, and language head normalization with rotary position encoding. Image inference also packs the language QKV projections. This adds weight memory and changes BF16 rounding. Text-only encoding and default image settings stay unchanged.
+
+[Full results and paired intervals](results/fast_metal_flickr8k.json) cover 1,000 JPEGs and 5,000 SearchQuery captions from the Flickr8k test split on a 128 GB M3 Max. Each pass timed JPEG bytes in memory through normalized vectors, including decoding, resize and any compilation. Model startup, Parquet loading, caption encoding and ranking were excluded. Pass two reversed the order. Recall uses first-pass embeddings. At 576, paired 95% intervals for the Recall@1 changes were −2.06 to −0.28 and −2.40 to +0.60 points, respectively. These are exploratory results because the same split informed tuning.
+
+### What else we tested
+
+Using attention keys or values for routing dropped text → image R@1 to 76.20% or 77.02%. Inspired by [RAPID](https://arxiv.org/abs/2606.08156), we also tested two-stage reductions. Our version reused the first ranking, since the vision tower has no classification token for RAPID's late importance score. Keeping 640 patches and reducing to 512 after block eight reached 77.52% with pruning and 77.62% with mean merging. Neither improved on 576 throughout the remaining blocks. The results file includes the full-split, single-pass experiments separately.
+
+### Optional scoring correction
+
+With the optional training caption bank described below, subtracting both image and caption biases gave 78.84% and 91.40% at 576. Dense with the same correction reached 80.06% and 92.70%. Calibration helps absolute recall but leaves a gap of 1.22 and 1.30 points on equal terms. Image bias computation took about 40 ms per 1,000 images with the bank already encoded.
+
+For text-to-image alone, subtracting just the per-image bias gives the same ordering for each text query. This reached 78.84% versus the uncalibrated dense 79.28%, a 0.44-point loss. Per-image bias leaves image-to-text ordering unchanged at 89.60%. This comparison changes the scoring method. In a separate three-pass repeat timing both image encoding and per-image bias computation, throughput was 49.59, 50.73 and 50.40 images/s (median **50.40**). The 6,000 training captions were encoded once in advance. Store one float32 offset alongside each image vector.
+
+```python
+from retrieval import query_bank_bias
+
+bank = runner.encode_texts(training_queries, prompt_name="SearchQuery", batch_size=64)
+image_bias = query_bank_bias(vectors, bank)
+queries = runner.encode_texts(search_terms, prompt_name="SearchQuery")
+scores = queries @ vectors.T - image_bias
+```
+
+Use the test Parquet and optional training CSV from the reproduction instructions below. Omit `--train-csv train.csv` for raw cosine alone.
+
+```bash
+uv run --extra retrieval python benchmark_adaptive.py test.parquet --passes 3 --fast-limits 576 560 544 --batch-size 16 --train-csv train.csv
+```
+
 ## Content-adaptive patch reduction on M3 Max
 
 For bulk indexing, use **100 tokens with 20% patch reduction** when a small recall tradeoff is acceptable. On the full Flickr8k test split, warm throughput increased from 34.93 to 41.34 images/s (+18.3%). Text-to-image Recall@1 fell 0.56 percentage points and image-to-text fell 0.10. Removing 25% instead cost 1.30 points on image-to-text.

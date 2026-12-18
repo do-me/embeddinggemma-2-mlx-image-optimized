@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import io
 import tarfile
-from collections import defaultdict
-from collections.abc import Sequence
+from collections import defaultdict, deque
+from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,7 @@ from PIL import Image, ImageFile
 
 from adaptive_vision import attention_bias, patch_routes
 from fused_vision import packed_heads
+from metal_ops import gated_gelu, restore_pool, text_block
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
@@ -35,6 +37,7 @@ class VisionArch:
     packed_qkv: tuple[mx.array, ...] = ()
     patch_reduction: float = 0.0
     reduction_layer: int = 2
+    fast_patch_limit: int | None = None
 
 
 def rotate_half(x: mx.array) -> mx.array:
@@ -141,12 +144,17 @@ def vision_forward_unpadded(
     )
     h = model.vision_tower.patch_embedder.input_proj(patches) + pos_emb
 
+    fraction = arch.patch_reduction
+    if arch.fast_patch_limit is not None:
+        fraction = min(0.5, max(0.0, 1.0 - arch.fast_patch_limit / (p_h * p_w)))
     angles = geom[1:]
     restore = None
     bias = None
     for index, layer in enumerate(model.vision_tower.encoder.layers):
-        if arch.patch_reduction and index == arch.reduction_layer:
-            chosen, restore = patch_routes(h, p_w, arch.patch_reduction)
+        if fraction and index == arch.reduction_layer:
+            chosen, restore = patch_routes(
+                h, p_w, fraction, preserve_center=arch.fast_patch_limit is not None
+            )
             h = mx.take_along_axis(h, chosen[..., None], axis=1)
             angles = tuple(t[0, chosen] for t in angles)
             bias = attention_bias(restore, h.shape[1], h.dtype)
@@ -166,19 +174,29 @@ def vision_forward_unpadded(
         )
         h = h + layer.post_attention_layernorm(attn_out)
 
-        ffw = layer.mlp(layer.pre_feedforward_layernorm(h))
+        features = layer.pre_feedforward_layernorm(h)
+        if arch.fast_patch_limit is None:
+            ffw = layer.mlp(features)
+        else:
+            mlp = layer.mlp
+            ffw = mlp.down_proj(
+                gated_gelu(mlp.gate_proj(features), mlp.up_proj(features))
+            )
         h = h + layer.post_feedforward_layernorm(ffw)
 
-    if restore is not None:
-        h = mx.take_along_axis(h, restore[..., None], axis=1)
-    n_soft = (p_h // k) * (p_w // k)
-    pooled = (
-        h.reshape(batch_sz, p_h // k, k, p_w // k, k, arch.vis_hidden)
-        .astype(mx.float32)
-        .mean(axis=(2, 4))
-        .reshape(batch_sz, n_soft, arch.vis_hidden)
-        .astype(arch.dtype)
-    )
+    if restore is not None and arch.fast_patch_limit is not None:
+        pooled = restore_pool(h, restore, p_w)
+    else:
+        if restore is not None:
+            h = mx.take_along_axis(h, restore[..., None], axis=1)
+        n_soft = (p_h // k) * (p_w // k)
+        pooled = (
+            h.reshape(batch_sz, p_h // k, k, p_w // k, k, arch.vis_hidden)
+            .astype(mx.float32)
+            .mean(axis=(2, 4))
+            .reshape(batch_sz, n_soft, arch.vis_hidden)
+            .astype(arch.dtype)
+        )
     pooled = pooled * mx.array(arch.vis_root_hidden, dtype=arch.dtype)
     return model.embed_vision(pooled)
 
@@ -187,6 +205,7 @@ def language_forward_unpadded(
     lm: Any,
     inputs_embeds: mx.array,
     sliding_mask: mx.array | None,
+    packed_weights: tuple[mx.array, ...] = (),
 ) -> mx.array:
     """Unpadded 24-layer bidirectional TextModel + mean pooling + L2 normalization."""
     seq_len = inputs_embeds.shape[1]
@@ -196,7 +215,10 @@ def language_forward_unpadded(
     for i, layer in enumerate(lm.layers):
         mask = sliding_mask if lm.config.layer_types[i] == "sliding_attention" else None
         pli = None if per_layer_inputs is None else per_layer_inputs[:, :, i]
-        h = layer(h, mask, position_ids, pli)
+        if packed_weights:
+            h = text_block(h, layer, packed_weights[i], mask, position_ids, pli)
+        else:
+            h = layer(h, mask, position_ids, pli)
     projected = lm.embedding_projection(lm.norm(h))
     pooled = mx.mean(projected.astype(mx.float32), axis=1)
     return normalize_embeddings(pooled)
@@ -255,3 +277,37 @@ def read_tar_members_grouped(
                 if fobj is not None:
                     results.append((idx, fobj.read()))
     return results
+
+
+def _stream_batches(
+    pool: ThreadPoolExecutor,
+    prepare: Callable[[Any], tuple[np.ndarray, tuple[int, int]]],
+    sources: Sequence[Any],
+    batch_size: int,
+    workers: int,
+) -> Iterator[list[tuple[int, np.ndarray]]]:
+    """Yield full buckets immediately and bound the queue of decoded images."""
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+
+    def decoded() -> Iterator[tuple[np.ndarray, tuple[int, int]]]:
+        depth = max(2 * batch_size, 2 * workers)
+        queue = deque()
+        for source in sources:
+            queue.append(pool.submit(prepare, source))
+            if len(queue) == depth:
+                yield queue.popleft().result()
+        for future in queue:
+            yield future.result()
+
+    buckets: dict[tuple[int, int], list[tuple[int, np.ndarray]]] = defaultdict(list)
+    # Flush rare shapes periodically to cap memory even for panorama-heavy inputs.
+    window = max(1024, 32 * batch_size)
+    for i, (arr, hw) in enumerate(decoded()):
+        buckets[hw].append((i, arr))
+        if len(buckets[hw]) == batch_size:
+            yield buckets.pop(hw)
+        if (i + 1) % window == 0:
+            yield from buckets.values()
+            buckets.clear()
+    yield from buckets.values()

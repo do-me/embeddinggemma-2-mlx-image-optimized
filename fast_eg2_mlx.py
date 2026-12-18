@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from collections import defaultdict, deque
 from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from functools import cached_property
@@ -22,9 +21,11 @@ from PIL import Image
 from transformers import AutoTokenizer
 
 from fused_vision import pack_projections
+from metal_ops import pack_text_weights
 from multiview import encode_multiview
 from vision_ops import (
     VisionArch,
+    _stream_batches,
     build_vision_bucket_cache,
     language_forward_unpadded,
     open_image_rgb,
@@ -55,6 +56,7 @@ class FastEmbeddingGemma2:
         compile_forward: bool = True,
         fuse_vision: bool = True,
         patch_reduction: float = 0.0,
+        fast_patch_limit: int | None = None,
         reduction_layer: int = 2,
         quantize_vision_bits: int | None = None,
         quantize_vision_group_size: int = 64,
@@ -63,7 +65,14 @@ class FastEmbeddingGemma2:
             raise ValueError("patch_reduction must be between 0 and 0.5")
         if not isinstance(reduction_layer, int) or not 0 <= reduction_layer < 16:
             raise ValueError("reduction_layer must be an integer in [0, 15]")
-        if patch_reduction and (
+        if fast_patch_limit is not None:
+            if type(fast_patch_limit) is not int or fast_patch_limit < 1:
+                raise ValueError("fast_patch_limit must be a positive integer")
+            if patch_reduction or not fuse_vision or quantize_vision_bits is not None:
+                raise ValueError(
+                    "fast_patch_limit requires fused BF16 vision and replaces patch_reduction"
+                )
+        if (patch_reduction or fast_patch_limit is not None) and (
             not mx.metal.is_available() or mx.default_device() != mx.gpu
         ):
             raise ValueError("Content-adaptive patch reduction requires a Metal GPU")
@@ -88,7 +97,11 @@ class FastEmbeddingGemma2:
         mx.eval(self.model.parameters())
         self.prompts = self._load_prompts()
         self._init_arch_constants(
-            use_fast_rms_norm, fuse_vision, patch_reduction, reduction_layer
+            use_fast_rms_norm,
+            fuse_vision,
+            patch_reduction,
+            reduction_layer,
+            fast_patch_limit,
         )
         self._vision_geom_cache: dict[tuple[int, int], tuple[mx.array, ...]] = {}
         self._compiled_image_fns: dict[
@@ -116,6 +129,7 @@ class FastEmbeddingGemma2:
         fuse_vision: bool,
         patch_reduction: float,
         reduction_layer: int,
+        fast_patch_limit: int | None,
     ) -> None:
         vcfg = self.model.config.vision_config
         tcfg = self.model.config.text_config
@@ -137,11 +151,23 @@ class FastEmbeddingGemma2:
             dtype=self.dtype,
             use_fast_rms_norm=use_fast_rms_norm,
             patch_reduction=patch_reduction,
+            fast_patch_limit=fast_patch_limit,
             reduction_layer=reduction_layer,
             packed_qkv=pack_projections(self.model.vision_tower.encoder.layers)
             if fuse_vision and use_fast_rms_norm and self.vis_head_dim == 64
             else (),
         )
+        self._text_weights = ()
+        if fast_patch_limit is not None:
+            if (
+                not self.vision_arch.packed_qkv
+                or self.pool_k != 3
+                or vcfg.hidden_size != 768
+            ):
+                raise ValueError(
+                    "Fast patch limits require the standard BF16 Gemma 2 vision tower"
+                )
+            self._text_weights = pack_text_weights(self.model.language_model.layers)
         bos_cfg = getattr(tcfg, "bos_token_id", None)
         eos_cfg = getattr(tcfg, "eos_token_id", None)
         self._bos_id = int(
@@ -226,7 +252,7 @@ class FastEmbeddingGemma2:
             )
             seq = mx.concatenate([pre, vis_emb, suf], axis=1)
             return language_forward_unpadded(
-                self.model.language_model, seq, sliding_mask
+                self.model.language_model, seq, sliding_mask, self._text_weights
             )
 
         if self.compile_forward:
@@ -400,37 +426,3 @@ class FastEmbeddingGemma2:
             num_workers=num_workers,
             truncate_dim=truncate_dim,
         )
-
-
-def _stream_batches(
-    pool: ThreadPoolExecutor,
-    prepare: Callable[[Any], tuple[np.ndarray, tuple[int, int]]],
-    sources: Sequence[Any],
-    batch_size: int,
-    workers: int,
-) -> Iterator[list[tuple[int, np.ndarray]]]:
-    """Yield full buckets immediately and bound the queue of decoded images."""
-    if batch_size < 1:
-        raise ValueError("batch_size must be positive")
-
-    def decoded() -> Iterator[tuple[np.ndarray, tuple[int, int]]]:
-        depth = max(2 * batch_size, 2 * workers)
-        queue = deque()
-        for source in sources:
-            queue.append(pool.submit(prepare, source))
-            if len(queue) == depth:
-                yield queue.popleft().result()
-        for future in queue:
-            yield future.result()
-
-    buckets: dict[tuple[int, int], list[tuple[int, np.ndarray]]] = defaultdict(list)
-    # Flush rare shapes periodically to cap memory even for panorama-heavy inputs.
-    window = max(1024, 32 * batch_size)
-    for i, (arr, hw) in enumerate(decoded()):
-        buckets[hw].append((i, arr))
-        if len(buckets[hw]) == batch_size:
-            yield buckets.pop(hw)
-        if (i + 1) % window == 0:
-            yield from buckets.values()
-            buckets.clear()
-    yield from buckets.values()

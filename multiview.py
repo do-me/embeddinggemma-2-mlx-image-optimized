@@ -84,6 +84,7 @@ def _encode_multiview_batch(
         runner.model.language_model,
         full_seq,
         runner._get_sliding_mask(full_seq.shape[1]),
+        runner._text_weights,
     )
     mx.eval(emb)
     return np.asarray(emb, dtype=np.float32)
