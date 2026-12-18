@@ -22,6 +22,7 @@ Rates are guides from separate M3 Max runs on the same 1,000 Flickr8k test image
 
 ### Other constraints
 
+- **LiteRT deployment** — [Use Metal for image throughput](#google-litert-on-apple-silicon). MLX was fastest overall on the M3 Max.
 - **Small text, documents or tiny objects** — Start at dense 280 and compare 560 on your own queries. Flickr8k measures photo retrieval. It does not establish OCR accuracy. The fast selectors favor central content.
 - **Several views per item** — Start with [native multiview encoding](#quickstart) at 140 per view for a joint vector. For four compass views, also test averaging four 70-token embeddings and normalizing the result. See the [outdoor evaluation](#representation-quality-mrl--zero-shot-retrieval-findings).
 - **Limited index storage** — Keep BF16 and set `truncate_dim=256` for both images and text. This cuts float32 vector storage from 3,072 to 1,024 bytes before index overhead. Validate the recall tradeoff before truncating.
@@ -72,6 +73,40 @@ Record the model, token budget, selector, output dimension and prompt with each 
 Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each run decoded and resized 96 JPEGs from paths, including output normalization. We resized eight macOS sample pictures to 4032 × 3024, saved them at JPEG quality 94 and repeated the list twelve times. This exercises the decoder on large files with a warm filesystem cache. Mixed aspect ratios, cold compilation and long jobs with existing chunk prefetch can yield different gains. [Raw runs](results/m3_max_fusion.json).
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
+
+## Google LiteRT on Apple Silicon
+
+[Google's desktop release](https://developers.googleblog.com/run-gemma-4-faster-on-desktop-with-new-litert-accelerators/) compares CoreAI with LiteRT Metal on an M4 Pro summarizing a 16,000-token document using Gemma 4 E2B. We tested the [EmbeddingGemma 2 740M packages](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm) on the 128 GB M3 Max running macOS 27.2.1, using the [CoreAI quickstart](https://developers.google.com/edge/litert/next/litert_lm_npu).
+
+**Keep MLX for image indexing on this Mac.** It processed the test set 1.90× as fast as LiteRT Metal and 4.87× as fast as LiteRT CoreAI. If your application requires LiteRT, choose Metal for this workload.
+
+| Image encoder, 140 tokens | Seconds for 1,000 images | Images/s | Text → image R@1 | Image → text R@1 | Mean cosine to MLX images |
+|---|---:|---:|---:|---:|---:|
+| MLX BF16 dense | 41.89 | 23.87 | 80.62% | 91.00% | 1.0000 |
+| LiteRT Metal | 79.70 | 12.55 | 79.76% | 89.90% | 0.9841 |
+| LiteRT CoreAI (NPU requested) | 204.06 | 4.90 | 76.72% | 88.20% | 0.9606 |
+
+[Full results](results/litert_flickr8k.json) include paired intervals, engine initialization, first-image latency, model hashes and Recall@5/10. Initializing the CoreAI engine took 10.90 seconds with caches from an earlier smoke test. An exploratory 64-image CoreAI run with the per-request budget lowered to 100 reached 5.19 images/s. That setting limits the resize step within the loaded 140-token graph. It was not a full retrieval run.
+
+This measures **switching the image encoder** in an MLX search system. The same 5,000 BF16 MLX SearchQuery vectors were used for all 1,000 Flickr8k test images. Scores are raw cosine with 768 dimensions. The numbers do not assess LiteRT's text encoder, power consumption or battery life.
+
+Each rate covers one pass at a 140-token maximum after a separate one-image warmup. Timing runs from in-memory JPEGs to normalized vectors, including decode, resizing, inference and conversion to NumPy. We passed batches of 16 to each API. LiteRT used its built-in preprocessor and MLX used 8 workers. The packages differ in weights, preprocessing and how they execute batches. Requesting a batch of 16 does not imply a native batch-16 graph. The NPU log confirmed Apple CoreAI dispatch for vision and encoder signatures. It also reported CPU delegates and “Failed to import MPS module”. We did not independently verify which chip ran each operation.
+
+### Reproduce the comparison
+
+Use a separate environment for the nightly packages. We tested Python 3.13. The first command writes a caption gallery from the test parquet. Use the same parquet in the same row order for all runs. The models require about 1 GB of disk space together, before caches.
+
+```bash
+curl -fL https://huggingface.co/api/datasets/intro/flickr8k/parquet/default/test/0.parquet -o test.parquet
+uv run --extra retrieval python benchmark_litert.py test.parquet queries.npy --backend MLX
+uv venv --python 3.13 .venv-litert
+uv pip install --python .venv-litert/bin/python --prerelease=allow -r requirements-litert.txt
+base=https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm/resolve/8e39b14c46793eb93dbcda2aa21c6c7bf9779689
+curl -fL "$base/embeddinggemma-2-740m_coreai.litertlm" -o coreai.litertlm
+curl -fL "$base/embeddinggemma-2-740m.litertlm" -o metal.litertlm
+.venv-litert/bin/python benchmark_litert.py coreai.litertlm test.parquet queries.npy --backend NPU
+.venv-litert/bin/python benchmark_litert.py metal.litertlm test.parquet queries.npy --backend GPU
+```
 
 ## Structured vision pruning at 100 tokens
 

@@ -7,3 +7,8 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+.venv-litert/
+*.litertlm
+*.litertlm_*
+*.parquet

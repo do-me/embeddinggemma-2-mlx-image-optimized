@@ -1,0 +1,5 @@
+litert-lm-nightly==0.21.0.dev20261217
+ai-edge-litert-sdk-apple-coreai-nightly==2.6.0.dev20261217
+numpy>=2.0
+pillow>=11
+pyarrow>=16

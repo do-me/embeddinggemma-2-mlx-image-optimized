@@ -1,0 +1,229 @@
+{
+  "data": "intro/flickr8k test",
+  "hardware": "Apple M3 Max 128 GB",
+  "os": "macOS 27.2.1",
+  "litert-lm-nightly": "0.21.0.dev20261217",
+  "ai-edge-litert-sdk-apple-coreai-nightly": "2.6.0.dev20261217",
+  "mlx_model": "mlx-community/embeddinggemma-2-bf16",
+  "litert_model": "litert-community/embeddinggemma-2-740m-litert-lm",
+  "litert_revision": "8e39b14c46793eb93dbcda2aa21c6c7bf9779689",
+  "sha256": {
+    "embeddinggemma-2-740m_coreai.litertlm": "8de99434743050c930be7ed9539f4bfc10720dd5da5aba7cf144f3ecc3a7bf4a",
+    "embeddinggemma-2-740m.litertlm": "e7a8a2204b91e0f96e92960e84a09a89212e1633dcb7575a9bf3378b4df77f4c"
+  },
+  "text": "MLX BF16 SearchQuery batch 64",
+  "scoring": "raw cosine, no calibration",
+  "timing": "One timed pass of in-memory JPEGs to normalized vectors after one warm-up image. Engine load and first image reported separately. Caches may be warm.",
+  "results": {
+    "MLX": {
+      "backend": "MLX",
+      "tokens": 140,
+      "batch_size": 16,
+      "images": 1000,
+      "captions": 5000,
+      "engine_load_seconds": 0.9261834172066301,
+      "first_image_seconds": 0.09470533300191164,
+      "seconds": 41.89395962515846,
+      "images_per_second": 23.86978955790736,
+      "recall_pct": {
+        "i2t_r1": 91.0,
+        "i2t_r5": 98.4,
+        "i2t_r10": 99.6,
+        "t2i_r1": 80.62,
+        "t2i_r5": 95.28,
+        "t2i_r10": 98.16
+      },
+      "mean_cosine_to_mlx": 1.0,
+      "vs_mlx": {
+        "i2t_r1": {
+          "recall_pct": 91.0,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.4,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.6,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 80.62,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 95.28,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 98.16,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "GPU": {
+      "backend": "GPU",
+      "tokens": 140,
+      "batch_size": 16,
+      "images": 1000,
+      "captions": 5000,
+      "engine_load_seconds": 6.639103499939665,
+      "first_image_seconds": 0.09468479198403656,
+      "seconds": 79.6955880408641,
+      "images_per_second": 12.54774604947074,
+      "recall_pct": {
+        "i2t_r1": 89.9,
+        "i2t_r5": 98.4,
+        "i2t_r10": 99.6,
+        "t2i_r1": 79.76,
+        "t2i_r5": 95.1,
+        "t2i_r10": 98.04
+      },
+      "mean_cosine_to_mlx": 0.984110414981842,
+      "vs_mlx": {
+        "i2t_r1": {
+          "recall_pct": 89.9,
+          "delta_pp": -1.1,
+          "paired_95pct_pp": [
+            -2.3,
+            0.1
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.4,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            -0.5,
+            0.5
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.6,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            -0.5,
+            0.5
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 79.76,
+          "delta_pp": -0.86,
+          "paired_95pct_pp": [
+            -1.6,
+            -0.1
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 95.1,
+          "delta_pp": -0.18,
+          "paired_95pct_pp": [
+            -0.6,
+            0.28
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 98.04,
+          "delta_pp": -0.12,
+          "paired_95pct_pp": [
+            -0.38,
+            0.14
+          ]
+        }
+      }
+    },
+    "NPU": {
+      "backend": "NPU",
+      "tokens": 140,
+      "batch_size": 16,
+      "images": 1000,
+      "captions": 5000,
+      "engine_load_seconds": 10.896969000110403,
+      "first_image_seconds": 0.27335866703651845,
+      "seconds": 204.0598230420146,
+      "images_per_second": 4.900523704728031,
+      "recall_pct": {
+        "i2t_r1": 88.2,
+        "i2t_r5": 97.4,
+        "i2t_r10": 99.2,
+        "t2i_r1": 76.72,
+        "t2i_r5": 93.42,
+        "t2i_r10": 96.76
+      },
+      "mean_cosine_to_mlx": 0.9606191515922546,
+      "vs_mlx": {
+        "i2t_r1": {
+          "recall_pct": 88.2,
+          "delta_pp": -2.8,
+          "paired_95pct_pp": [
+            -4.7,
+            -1.0
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 97.4,
+          "delta_pp": -1.0,
+          "paired_95pct_pp": [
+            -1.9,
+            -0.2
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.2,
+          "delta_pp": -0.4,
+          "paired_95pct_pp": [
+            -1.0,
+            0.2
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 76.72,
+          "delta_pp": -3.9,
+          "paired_95pct_pp": [
+            -5.06,
+            -2.7
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 93.42,
+          "delta_pp": -1.86,
+          "paired_95pct_pp": [
+            -2.68,
+            -1.08
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 96.76,
+          "delta_pp": -1.4,
+          "paired_95pct_pp": [
+            -1.96,
+            -0.86
+          ]
+        }
+      }
+    }
+  }
+}
