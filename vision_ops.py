@@ -1,0 +1,233 @@
+"""Vision geometry cache, 2D axial RoPE, forward-pass kernels, and post-processing."""
+
+from __future__ import annotations
+
+import io
+import tarfile
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import mlx.core as mx
+import mlx.nn as nn
+import numpy as np
+from mlx_vlm.models.pooling import normalize_embeddings
+from PIL import Image, ImageFile
+
+ImageFile.LOAD_TRUNCATED_IMAGES = True
+
+
+@dataclass(frozen=True)
+class VisionArch:
+    patch_size: int
+    pool_k: int
+    vis_hidden: int
+    vis_heads: int
+    vis_head_dim: int
+    vis_root_hidden: float
+    dtype: mx.Dtype
+    use_fast_rms_norm: bool = True
+
+
+def rotate_half(x: mx.array) -> mx.array:
+    half = x.shape[-1] // 2
+    return mx.concatenate([-x[..., half:], x[..., :half]], axis=-1)
+
+
+def build_vision_bucket_cache(
+    p_h: int,
+    p_w: int,
+    pos_table: mx.array,
+    head_dim: int,
+    rope_theta: float,
+    dtype: mx.Dtype,
+) -> tuple[mx.array, mx.array, mx.array, mx.array, mx.array]:
+    """Precompute 2D positional embeddings and axial RoPE cos/sin for a (p_h, p_w) grid."""
+    gx, gy = np.meshgrid(
+        np.arange(p_w, dtype=np.int32),
+        np.arange(p_h, dtype=np.int32),
+        indexing="xy",
+    )
+    pos_x = mx.array(gx.reshape(-1))
+    pos_y = mx.array(gy.reshape(-1))
+    pos_emb = (pos_table[0, pos_x] + pos_table[1, pos_y]).astype(dtype)[None, :, :]
+
+    channels_per_dim = 2 * (head_dim // 4)
+    half_per_dim = channels_per_dim // 2
+    freq_exp = (2.0 / channels_per_dim) * mx.arange(0, half_per_dim, dtype=mx.float32)
+    timescale = mx.power(mx.array(rope_theta, dtype=mx.float32), freq_exp)
+
+    def _cos_sin(pos_1d: mx.array) -> tuple[mx.array, mx.array]:
+        ang = pos_1d[:, None].astype(mx.float32) / timescale[None, :]
+        c = mx.concatenate([mx.cos(ang), mx.cos(ang)], axis=-1).astype(dtype)
+        s = mx.concatenate([mx.sin(ang), mx.sin(ang)], axis=-1).astype(dtype)
+        return c[None, :, None, :], s[None, :, None, :]
+
+    cos_x, sin_x = _cos_sin(pos_x)
+    cos_y, sin_y = _cos_sin(pos_y)
+    mx.eval(pos_emb, cos_x, sin_x, cos_y, sin_y)
+    return pos_emb, cos_x, sin_x, cos_y, sin_y
+
+
+def apply_cached_2d_rope(
+    x: mx.array,
+    cos_x: mx.array,
+    sin_x: mx.array,
+    cos_y: mx.array,
+    sin_y: mx.array,
+) -> mx.array:
+    half = x.shape[-1] // 2
+    x0 = x[..., :half]
+    x1 = x[..., half:]
+    y0 = x0 * cos_x + rotate_half(x0) * sin_x
+    y1 = x1 * cos_y + rotate_half(x1) * sin_y
+    return mx.concatenate([y0, y1], axis=-1)
+
+
+def _vision_norm(x: mx.array, norm_mod: nn.Module, use_fast: bool) -> mx.array:
+    if not use_fast:
+        return norm_mod(x)
+    w = getattr(norm_mod, "weight", None)
+    if w is not None and w.dtype != x.dtype:
+        w = w.astype(x.dtype)
+    return mx.fast.rms_norm(x, w, norm_mod.eps)
+
+
+def vision_forward_unpadded(
+    model: Any,
+    pixels_u8: mx.array,
+    grid_hw: tuple[int, int],
+    geom: tuple[mx.array, ...],
+    arch: VisionArch,
+) -> mx.array:
+    """Unpadded Gemma4 vision encoder + exact 3x3 reshape pooling + vision projection."""
+    p_h, p_w = grid_hw
+    pos_emb, cos_x, sin_x, cos_y, sin_y = geom
+    batch_sz = pixels_u8.shape[0]
+    p, k = arch.patch_size, arch.pool_k
+
+    patches = pixels_u8.reshape(batch_sz, p_h, p, p_w, p, 3).transpose(0, 1, 3, 2, 4, 5)
+    patches = patches.reshape(batch_sz, p_h * p_w, p * p * 3).astype(arch.dtype)
+    patches = patches * mx.array(2.0 / 255.0, dtype=arch.dtype) - mx.array(
+        1.0, dtype=arch.dtype
+    )
+    h = model.vision_tower.patch_embedder.input_proj(patches) + pos_emb
+
+    for layer in model.vision_tower.encoder.layers:
+        normed = layer.input_layernorm(h)
+        attn = layer.self_attn
+        q = attn.q_proj(normed).reshape(
+            batch_sz, p_h * p_w, arch.vis_heads, arch.vis_head_dim
+        )
+        k_t = attn.k_proj(normed).reshape(
+            batch_sz, p_h * p_w, arch.vis_heads, arch.vis_head_dim
+        )
+        v = attn.v_proj(normed).reshape(
+            batch_sz, p_h * p_w, arch.vis_heads, arch.vis_head_dim
+        )
+
+        q = _vision_norm(q, attn.q_norm, arch.use_fast_rms_norm)
+        k_t = _vision_norm(k_t, attn.k_norm, arch.use_fast_rms_norm)
+        v = _vision_norm(v, attn._v_norm, arch.use_fast_rms_norm)
+
+        q = apply_cached_2d_rope(q, cos_x, sin_x, cos_y, sin_y).transpose(0, 2, 1, 3)
+        k_t = apply_cached_2d_rope(k_t, cos_x, sin_x, cos_y, sin_y).transpose(
+            0, 2, 1, 3
+        )
+        v = v.transpose(0, 2, 1, 3)
+
+        attn_out = mx.fast.scaled_dot_product_attention(q, k_t, v, scale=1.0)
+        attn_out = attn.o_proj(
+            attn_out.transpose(0, 2, 1, 3).reshape(batch_sz, p_h * p_w, -1)
+        )
+        h = h + layer.post_attention_layernorm(attn_out)
+
+        ffw = layer.mlp(layer.pre_feedforward_layernorm(h))
+        h = h + layer.post_feedforward_layernorm(ffw)
+
+    n_soft = (p_h // k) * (p_w // k)
+    pooled = (
+        h.reshape(batch_sz, p_h // k, k, p_w // k, k, arch.vis_hidden)
+        .astype(mx.float32)
+        .mean(axis=(2, 4))
+        .reshape(batch_sz, n_soft, arch.vis_hidden)
+        .astype(arch.dtype)
+    )
+    pooled = pooled * mx.array(arch.vis_root_hidden, dtype=arch.dtype)
+    return model.embed_vision(pooled)
+
+
+def language_forward_unpadded(
+    lm: Any,
+    inputs_embeds: mx.array,
+    sliding_mask: mx.array | None,
+) -> mx.array:
+    """Unpadded 24-layer bidirectional TextModel + mean pooling + L2 normalization."""
+    seq_len = inputs_embeds.shape[1]
+    position_ids = mx.arange(seq_len)[None]
+    per_layer_inputs = lm.ple(inputs_embeds) if lm.ple is not None else None
+    h = inputs_embeds
+    for i, layer in enumerate(lm.layers):
+        mask = sliding_mask if lm.config.layer_types[i] == "sliding_attention" else None
+        pli = None if per_layer_inputs is None else per_layer_inputs[:, :, i]
+        h = layer(h, mask, position_ids, pli)
+    projected = lm.embedding_projection(lm.norm(h))
+    pooled = mx.mean(projected.astype(mx.float32), axis=1)
+    return normalize_embeddings(pooled)
+
+
+def open_image_rgb(src: Any) -> Image.Image:
+    """Open PIL.Image, filesystem path, or raw image bytes as an RGB PIL.Image."""
+    if isinstance(src, Image.Image):
+        return src.convert("RGB") if src.mode != "RGB" else src
+    if isinstance(src, (bytes, bytearray)):
+        with Image.open(io.BytesIO(src)) as im:
+            return im.convert("RGB")
+    if isinstance(src, (str, Path)):
+        with Image.open(src) as im:
+            return im.convert("RGB")
+    raise TypeError(f"Unsupported image source type: {type(src)}")
+
+
+def truncate_and_normalize(embs: np.ndarray, dim: int | None) -> np.ndarray:
+    """Apply Matryoshka truncation and L2 re-normalization in float32."""
+    arr = embs.astype(np.float32, copy=False)
+    if dim is not None and dim < arr.shape[1]:
+        arr = arr[:, :dim].copy()
+    norms = np.linalg.norm(arr, axis=-1, keepdims=True)
+    return arr / np.maximum(norms, 1e-9)
+
+
+def row_zscore_similarity(
+    image_embs: np.ndarray,
+    text_embs: np.ndarray,
+    eps: float = 1e-6,
+) -> np.ndarray:
+    """Row-wise z-scored cosine similarity matrix to remove per-image hubness offsets."""
+    sim = image_embs.astype(np.float32) @ text_embs.astype(np.float32).T
+    mean = sim.mean(axis=1, keepdims=True)
+    std = sim.std(axis=1, keepdims=True)
+    return (sim - mean) / np.maximum(std, eps)
+
+
+def read_tar_members_grouped(
+    rows: Sequence[tuple[int, str, str]],
+    data_root: Path,
+) -> list[tuple[int, bytes]]:
+    """Read members grouped by tar archive to avoid repeated archive opens."""
+    by_tar: dict[str, list[tuple[int, str]]] = defaultdict(list)
+    for idx, rel_tar, member in rows:
+        by_tar[rel_tar].append((idx, member))
+
+    results: list[tuple[int, bytes]] = []
+    for rel_tar, items in by_tar.items():
+        tar_path = data_root / rel_tar
+        wanted = {m: idx for idx, m in items}
+        with tarfile.open(tar_path, "r") as tf:
+            for m_name, idx in wanted.items():
+                fobj = tf.extractfile(m_name)
+                if fobj is not None:
+                    results.append((idx, fobj.read()))
+    return results

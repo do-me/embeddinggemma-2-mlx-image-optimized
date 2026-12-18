@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "embeddinggemma-2-mlx-image-optimized"
+version = "0.1.0"
+description = "High-throughput native MLX image and multimodal inference engine for google/embeddinggemma-2 on Apple Silicon."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.11"
+dependencies = [
+    "mlx>=0.32.0",
+    "mlx-vlm>=0.8.5",
+    "numpy>=2.0.0",
+    "pillow>=11.0.0",
+    "transformers>=5.0.0",
+]
+
+[project.optional-dependencies]
+bench = [
+    "torch>=2.6.0",
+    "huggingface-hub>=0.30.0",
+]
+
+[project.scripts]
+eg2-bench = "benchmark:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]
+include = ["fast_eg2_mlx.py", "vision_ops.py", "multiview.py", "benchmark.py"]
