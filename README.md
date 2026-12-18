@@ -92,6 +92,8 @@ The 544-patch variant also changes the Metal matcher. Cosine treats two parallel
 
 We also tried restoring detail at 512 patches. On 1,536 training images we fit a correction from the first-block features lost when a patch is replaced, pooled over 3×3 cells, plus final student features. The development result was 77.50% / 87.30% at 61.47 images/s. Refitting just the final projection reached 77.54% / 87.30% at 62.90 images/s. Neither restored enough recall to justify shipping the correction.
 
+At 544 patches, refitting the projector with ridge multipliers 0.3 and 1.0 gave 77.86% / 88.50% and 78.14% / 88.70% on development images. Both reduced mean Recall@1 compared with the existing projector (77.96% / 89.20%), so we kept the existing weights.
+
 [Full test and development results](results/combined_flickr8k.json) include paired bootstrap intervals. The test ran three passes on the M3 Max with batch 16 and 8 workers. Order reversed on pass two. We timed in-memory JPEGs through normalized output and scored first-pass vectors on 1,000 images. Treat sub-point differences cautiously given repeated testing on Flickr8k.
 
 ### Run the combined model

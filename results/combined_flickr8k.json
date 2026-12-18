@@ -503,6 +503,38 @@
           "t2i_r10": 97.28
         }
       }
-    ]
+    ],
+    "projector_refit_544": {
+      "training": "1536 images at the start of training shard 0. Fit a correction to the 544-patch magnitude-aware model's linear projector on dense projected image tokens. The suffix is the ridge multiplier applied to the mean Gram diagonal.",
+      "selection": "Require a higher mean of both development Recall@1 directions and a loss below one point in each vs development dense. Neither passed, so no additional test was run.",
+      "runs": [
+        {
+          "name": "refit-0.3",
+          "rate": 60.183,
+          "cosine": 0.970503,
+          "recall": {
+            "i2t_r1": 88.5,
+            "i2t_r5": 97.6,
+            "i2t_r10": 99.3,
+            "t2i_r1": 77.86,
+            "t2i_r5": 94.42,
+            "t2i_r10": 97.32
+          }
+        },
+        {
+          "name": "refit-1.0",
+          "rate": 60.285,
+          "cosine": 0.970846,
+          "recall": {
+            "i2t_r1": 88.7,
+            "i2t_r5": 97.6,
+            "i2t_r10": 99.4,
+            "t2i_r1": 78.14,
+            "t2i_r5": 94.5,
+            "t2i_r10": 97.28
+          }
+        }
+      ]
+    }
   }
 }
