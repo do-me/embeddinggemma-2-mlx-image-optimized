@@ -1,0 +1,363 @@
+{
+  "hardware": "M3 Max, 40 GPU cores, 128 GB RAM, macOS 27.2.1",
+  "metal_counters": "AGXDeviceUserClient accumulatedGPUTime, interpreted as ns. Per-process sums are queue time. Empty arrays mean no matching records.",
+  "litert": "LiteRT-LM 0.21.0.dev20261217, CoreAI NPU requested, first 16 test images and first captions, repeated in batches of 16. Idle windows are 2s each.",
+  "control": "Core ML CPU_AND_NE, coremltools 9.0. Block 9 MLP with FP16 weights and synthetic input [1,768,1,576], seed 42. MLX Bridge 576 at 100 tokens, batch 16 and 8 workers. First 512 dev images. No additional image embeddings from the Core ML worker.",
+  "initial_litert": [
+    {
+      "mode": "idle",
+      "batches": 1,
+      "seconds": 2.004497166024521,
+      "metal_before": [
+        149039583,
+        0,
+        0,
+        51888875,
+        0,
+        0
+      ],
+      "metal_after": [
+        149039583,
+        0,
+        0,
+        51888875,
+        0,
+        0
+      ],
+      "delta": 0
+    },
+    {
+      "mode": "image100",
+      "batches": 3,
+      "seconds": 9.216835250146687,
+      "metal_before": [
+        149039583,
+        0,
+        0,
+        51888875,
+        0,
+        0
+      ],
+      "metal_after": [
+        6625521500,
+        0,
+        0,
+        1148707291,
+        0,
+        0
+      ],
+      "delta": 7573300333
+    },
+    {
+      "mode": "text",
+      "batches": 3,
+      "seconds": 1.3285830419044942,
+      "metal_before": [
+        6625521500,
+        0,
+        0,
+        1148707291,
+        0,
+        0
+      ],
+      "metal_after": [
+        6625521500,
+        0,
+        0,
+        2261933458,
+        0,
+        0
+      ],
+      "delta": 1113226167
+    },
+    {
+      "mode": "image140",
+      "batches": 2,
+      "seconds": 6.594546457985416,
+      "metal_before": [
+        6625521500,
+        0,
+        0,
+        2261933458,
+        0,
+        0
+      ],
+      "metal_after": [
+        10993808250,
+        0,
+        0,
+        2261933458,
+        1112475375,
+        0
+      ],
+      "delta": 5480762125
+    },
+    {
+      "mode": "idle",
+      "batches": 1,
+      "seconds": 2.005040124990046,
+      "metal_before": [
+        10993808250,
+        0,
+        0,
+        2261933458,
+        1112475375,
+        0
+      ],
+      "metal_after": [
+        10993808250,
+        0,
+        0,
+        2261933458,
+        1112475375,
+        0
+      ],
+      "delta": 0
+    }
+  ],
+  "initial_control": {
+    "compute_plan": [
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.gelu",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.mul",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ]
+    ],
+    "images": 512,
+    "trials": [
+      {
+        "mode": "coreml",
+        "calls": 2000,
+        "seconds": 2.9187014170456678,
+        "metal_before": [],
+        "metal_after": []
+      },
+      {
+        "mode": "mlx",
+        "mlx_images_per_second": 51.664415521923964,
+        "max_abs_diff": 0.0
+      },
+      {
+        "mode": "concurrent",
+        "calls": 5173,
+        "seconds": 9.712169541977346,
+        "metal_before": [],
+        "metal_after": [],
+        "mlx_images_per_second": 52.718352922476335,
+        "max_abs_diff": 0.0
+      },
+      {
+        "mode": "concurrent",
+        "calls": 4991,
+        "seconds": 9.71817887481302,
+        "metal_before": [],
+        "metal_after": [],
+        "mlx_images_per_second": 52.68722491136988,
+        "max_abs_diff": 0.0
+      },
+      {
+        "mode": "mlx",
+        "mlx_images_per_second": 52.760853794205566,
+        "max_abs_diff": 0.0
+      },
+      {
+        "mode": "coreml",
+        "calls": 2000,
+        "seconds": 2.9290594588965178,
+        "metal_before": [],
+        "metal_after": []
+      }
+    ]
+  },
+  "repeat_litert": [
+    {
+      "mode": "idle",
+      "calls": 1,
+      "seconds": 2.0026352079585195,
+      "metal_before": [
+        141093083,
+        0,
+        0,
+        47380875,
+        0,
+        0
+      ],
+      "metal_after": [
+        141093083,
+        0,
+        0,
+        47380875,
+        0,
+        0
+      ]
+    },
+    {
+      "mode": "image100",
+      "calls": 3,
+      "seconds": 9.177926792064682,
+      "metal_before": [
+        141093083,
+        0,
+        0,
+        47380875,
+        0,
+        0
+      ],
+      "metal_after": [
+        6982818041,
+        0,
+        0,
+        1182514000,
+        0,
+        0
+      ]
+    },
+    {
+      "mode": "text",
+      "calls": 3,
+      "seconds": 1.327636499889195,
+      "metal_before": [
+        6982818041,
+        0,
+        0,
+        1182514000,
+        0,
+        0
+      ],
+      "metal_after": [
+        6982818041,
+        0,
+        0,
+        2327211500,
+        0,
+        0
+      ]
+    },
+    {
+      "mode": "image140",
+      "calls": 2,
+      "seconds": 6.656155209057033,
+      "metal_before": [
+        6982818041,
+        0,
+        0,
+        2327211500,
+        0,
+        0
+      ],
+      "metal_after": [
+        11435184166,
+        0,
+        0,
+        2327211500,
+        1130146958,
+        0
+      ]
+    },
+    {
+      "mode": "idle",
+      "calls": 1,
+      "seconds": 2.005697207991034,
+      "metal_before": [
+        11435184166,
+        0,
+        0,
+        2327211500,
+        1130146958,
+        0
+      ],
+      "metal_after": [
+        11435184166,
+        0,
+        0,
+        2327211500,
+        1130146958,
+        0
+      ]
+    }
+  ],
+  "repeat_control": {
+    "compute_plan": [
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.gelu",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.mul",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ]
+    ],
+    "images": 512,
+    "trials": [
+      {
+        "mode": "coreml",
+        "calls": 2000,
+        "seconds": 3.304053124971688,
+        "metal_before": [],
+        "metal_after": []
+      },
+      {
+        "mode": "mlx",
+        "mlx_images_per_second": 51.988502690735736,
+        "max_abs_diff": 0.0
+      },
+      {
+        "mode": "concurrent",
+        "calls": 4850,
+        "seconds": 9.739248625002801,
+        "metal_before": [],
+        "metal_after": [],
+        "mlx_images_per_second": 52.472744119189024,
+        "max_abs_diff": 0.0
+      },
+      {
+        "mode": "concurrent",
+        "calls": 4892,
+        "seconds": 9.668193208053708,
+        "metal_before": [],
+        "metal_after": [],
+        "mlx_images_per_second": 52.84689509342076,
+        "max_abs_diff": 0.0
+      },
+      {
+        "mode": "mlx",
+        "mlx_images_per_second": 52.93289711374182,
+        "max_abs_diff": 0.0
+      },
+      {
+        "mode": "coreml",
+        "calls": 2000,
+        "seconds": 2.763977708062157,
+        "metal_before": [],
+        "metal_after": []
+      }
+    ]
+  }
+}

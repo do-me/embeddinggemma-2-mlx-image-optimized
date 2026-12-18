@@ -199,6 +199,32 @@ def load_compressed(path: str | Path) -> FastEmbeddingGemma2:
     return apply_width(reconstructed(), mx.load(str(path), format="safetensors"))
 
 
+def load_bridge(
+    width_path: str | Path | None = None,
+    *,
+    patch_limit: int = 576,
+    magnitude_aware: bool = False,
+) -> FastEmbeddingGemma2:
+    """Combine the learned third-block residual with optional fitted widths."""
+    runner = FastEmbeddingGemma2(
+        fast_patch_limit=patch_limit,
+        reduction_layer=1,
+        patch_selector=SELECTOR.with_name("flickr8k-bridge.safetensors"),
+    )
+    if magnitude_aware:
+        arch = runner.vision_arch
+        runner.vision_arch = replace(
+            arch, selector=replace(arch.selector, magnitude_aware=True)
+        )
+    if width_path is None:
+        return runner
+    state = mx.load(str(width_path), format="safetensors")
+    # Block 3 is a single learned residual. Its original projections are unused.
+    return apply_width(
+        runner, {k: v for k, v in state.items() if not k.startswith("2.")}
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("train", type=Path)

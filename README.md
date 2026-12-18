@@ -14,7 +14,7 @@ These configurations use the same [MLX BF16 base model](https://huggingface.co/m
 | General photo search and mixed collections | [Dense 140](#content-adaptive-patch-reduction-on-m3-max) | 23.73 | 80.60% | 91.00% |
 | Faster bulk indexing without extra weights | [100 with 20% patch reduction](#content-adaptive-patch-reduction-on-m3-max), after block 2 | 41.34 | 78.74% | 90.40% |
 | High-volume photo ingestion with a sub-point loss versus dense 100 in our test | [100 with bridge checkpoint](#learned-residual-at-100-tokens), 576 patches | 53.78 | 78.90% | 90.40% |
-| Faster bulk indexing with a one-time fit and a slightly larger loss | [Hybrid width pruning](#structured-vision-pruning-at-100-tokens), 100 tokens | 55.80 | 78.04% | 89.50% |
+| Bulk indexing near 60 images/s, one-time fit available | [Combined 544](#combining-width-pruning-and-block-replacement), magnitude-aware matching | 60.365 | 78.36% | 89.50% |
 | Higher throughput without selector weights, larger recall loss acceptable | [100 with heuristic selection](#fast-100-token-indexing-on-m3-max), 544 patches | 53.54 | 77.62% | 89.60% |
 | Rough first pass where missed matches are cheap | [Dense 49](#flickr8k-retrieval-and-throughput), experimental | 64.48 | 74.66% | 85.30% |
 
@@ -73,6 +73,44 @@ Record the model, token budget, selector, output dimension and prompt with each 
 Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each run decoded and resized 96 JPEGs from paths, including output normalization. We resized eight macOS sample pictures to 4032 × 3024, saved them at JPEG quality 94 and repeated the list twelve times. This exercises the decoder on large files with a warm filesystem cache. Mixed aspect ratios, cold compilation and long jobs with existing chunk prefetch can yield different gains. [Raw runs](results/m3_max_fusion.json).
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
+
+## Combining width pruning and block replacement
+
+The bridge and [hybrid width pruning](#structured-vision-pruning-at-100-tokens) can run together. Block 3 uses its learned residual, so the two projections fitted for that block are skipped. The other narrowed blocks retain their fitted weights. All configurations below process the same images at 100 tokens and use raw cosine against the same 5,000 text vectors.
+
+| 100-token path | Passes in images/s | Median | Text → image R@1 | Image → text R@1 | Change vs dense in points |
+|---|---|---:|---:|---:|---:|
+| Dense | 34.438 / 35.124 / 35.117 | 35.117 | 79.28% | 90.50% | — |
+| Bridge 576 | 51.902 / 52.896 / 52.858 | 52.858 | 78.90% | 90.40% | −0.38 / −0.10 |
+| Combined 576 | 56.276 / 57.485 / 57.510 | 57.485 | 78.64% | 89.00% | −0.64 / −1.50 |
+| Combined 544, magnitude-aware | 58.901 / 60.430 / 60.365 | 60.365 | 78.36% | 89.50% | −0.92 / −1.00 |
+| Combined 512 | 61.924 / 63.427 / 63.003 | 63.003 | 77.20% | 89.00% | −2.08 / −1.50 |
+
+**Use Bridge 576 when both observed losses must stay below one point.** Combined 544 was 14.2% faster than Bridge 576 and 71.9% faster than dense. It missed the strict target by one correct image-to-text retrieval. The paired 95% intervals for Combined 544 versus dense were −1.94 to +0.10 points for text → image and −2.50 to +0.60 points for image → text. The 60 images/s figure is a median. The first pass was slower.
+
+The 544-patch variant also changes the Metal matcher. Cosine treats two parallel patch vectors as interchangeable even if their lengths differ substantially. The new score `2 × dot(x, y) / (‖x‖² + ‖y‖²)` favors similar lengths too. It reuses the same three reductions. The learned score and center weighting stay unchanged. Speed comes from carrying fewer patches through the tower. On development images, changing the score at 544 patches moved text → image R@1 from 77.92% to 77.96% and image → text from 88.50% to 89.20%. Penalizing matches across pooling cells traded 0.20 points in one direction for 0.20 in the other, so we left it out.
+
+We also tried restoring detail at 512 patches. On 1,536 training images we fit a correction from the first-block features lost when a patch is replaced, pooled over 3×3 cells, plus final student features. The development result was 77.50% / 87.30% at 61.47 images/s. Refitting just the final projection reached 77.54% / 87.30% at 62.90 images/s. Neither restored enough recall to justify shipping the correction.
+
+[Full test and development results](results/combined_flickr8k.json) include paired bootstrap intervals. The test ran three passes on the M3 Max with batch 16 and 8 workers. Order reversed on pass two. We timed in-memory JPEGs through normalized output and scored first-pass vectors on 1,000 images. Treat sub-point differences cautiously given repeated testing on Flickr8k.
+
+### Run the combined model
+
+[Fit the hybrid weights once](#fit-once-and-reuse) or reuse an existing hybrid file. The examples below use the same BF16 base and the bridge checkpoint in this checkout.
+
+```python
+from compress_vision import load_bridge
+
+runner = load_bridge("build/width/hybrid.safetensors", patch_limit=544, magnitude_aware=True)
+vectors = runner.encode_images(paths, max_soft_tokens=100, batch_size=16, num_workers=8)
+```
+
+The benchmark accepts the saved file directly.
+
+```bash
+uv run --extra retrieval python benchmark_width.py test.parquet \
+    --bridge-weights build/width/hybrid.safetensors --passes 3
+```
 
 ## Learned residual at 100 tokens
 
@@ -141,6 +179,21 @@ Each rate covers one pass at a 140-token maximum after a separate one-image warm
 
 We also split the full test set between two warm processes. MLX used reconstructed 576 at 100 tokens. CoreAI used the 100-token resize limit. We assigned the same 80 random images to CoreAI on each mixed pass and the remaining 920 to MLX. The mixed passes reached 31.52 and 31.49 images/s, including synchronization and joining the vectors. The two MLX-only passes bracketing them reached 50.59 and 51.18 images/s. Mixed Recall@1 was 78.04% / 89.60%, versus 78.32% / 89.60% for MLX alone. Both engines slowed down when run concurrently. We recommend keeping this workload on MLX.
 
+### Can MLX and the Neural Engine work together?
+
+Yes. The [LiteRT-LM CoreAI backend requests the Neural Engine](https://github.com/google-ai-edge/LiteRT-LM/blob/main/runtime/executor/litert_compiled_model_executor_utils.cc#L1515-L1531), but [Apple allows fallback for incompatible operations](https://developer.apple.com/documentation/coreai/specializationoptions/preferredcomputeunitkind). We checked the LiteRT process itself while MLX was idle. In a warm run over the first 16 test images repeated three times at 100 tokens, its Metal queues accumulated about 7.57 seconds of GPU time during 9.22 seconds of inference. The 140-token check added 5.48 seconds during 6.59 seconds. Two idle checks added zero. This confirms GPU work in the NPU configuration. The counters cannot attribute individual operators or separate the effects of GPU contention, memory bandwidth and power limits.
+
+For a control we gave Core ML a separate job with [GPU execution excluded](https://developer.apple.com/documentation/coreml/mlcomputeunits/cpuandneuralengine). We used the real feed-forward weights from vision block 9 and synthetic FP16 inputs with 576 tokens. Following [Apple's transformer guidance](https://machinelearning.apple.com/research/neural-engine-transformers), the layer uses channels-first tensors and 1×1 convolutions. Core ML preferred the Neural Engine for all five compute operations. The process counters showed no Metal queues for the Core ML worker.
+
+| Workload | Solo runs | Concurrent runs |
+|---|---:|---:|
+| MLX Bridge 576, first 512 development images | 51.66 / 52.76 images/s | 52.72 / 52.69 images/s |
+| Core ML single feed-forward layer | 685 / 683 calls/s | 533 / 514 calls/s |
+
+The MLX outputs were identical. The Core ML layer slowed down during overlap while MLX maintained its throughput. These layer calls produce no extra image embeddings. A full pipeline would need enough independent work to overlap and enough speed to cover synchronization and tensor transfers.
+
+[Raw counters and repeat runs](results/device_overlap.json) include the per-process [AGX counters](https://github.com/Acelogic/macgtop/blob/main/docs/GPU_MONITORING_RESEARCH.md). These are macOS implementation details. An empty list means no matching counter was found. A summed counter delta measures queue time and should not be read as a percentage of model operators.
+
 ### Reproduce the LiteRT comparison
 
 Use a separate environment for the nightly packages. We tested Python 3.13. The MLX command writes a caption gallery from the test parquet. Use the same parquet in the same row order for all runs. The models require about 1 GB of disk space together, before caches.
@@ -155,6 +208,16 @@ curl -fL "$base/embeddinggemma-2-740m_coreai.litertlm" -o coreai.litertlm
 curl -fL "$base/embeddinggemma-2-740m.litertlm" -o metal.litertlm
 .venv-litert/bin/python benchmark_litert.py coreai.litertlm test.parquet queries.npy --backend NPU
 .venv-litert/bin/python benchmark_litert.py metal.litertlm test.parquet queries.npy --backend GPU
+```
+
+To repeat the hardware checks after installing LiteRT, run the following from the checkout. The Core ML worker runs in a separate Python environment. The MLX process exports just three weight tensors to a temporary directory for the worker.
+
+```bash
+.venv-litert/bin/python benchmark_devices.py test.parquet --litert-model coreai.litertlm
+uv venv --python 3.13 .venv-coreml
+uv pip install --python .venv-coreml/bin/python -r requirements-coreml.txt
+curl -fL https://huggingface.co/api/datasets/intro/flickr8k/parquet/default/dev/0.parquet -o dev.parquet
+uv run --extra retrieval python benchmark_devices.py dev.parquet --coreml-python .venv-coreml/bin/python
 ```
 
 ## Structured vision pruning at 100 tokens

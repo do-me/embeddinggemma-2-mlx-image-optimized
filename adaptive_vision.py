@@ -19,6 +19,7 @@ class PatchSelector:
 
     weights: dict[str, mx.array]
     mix: float
+    magnitude_aware: bool = False
 
     @classmethod
     def load(
@@ -93,7 +94,9 @@ def _match():
                 xx += a*a;
                 yy += b*b;
             }
-            float sim = simd_sum(xy) * metal::rsqrt(metal::max(simd_sum(xx)*simd_sum(yy),1.e-20f));
+            float aa = simd_sum(xx), bb = simd_sum(yy), ab = simd_sum(xy);
+            float sim = MAGNITUDE ? 2.f*ab / metal::max(aa+bb,1.e-20f)
+                                  : ab * metal::rsqrt(metal::max(aa*bb,1.e-20f));
             if (DISTILL) {
                 float gram = 0;
                 for (uint d=lane; d<64; d+=32) {
@@ -145,7 +148,11 @@ def patch_routes(
         blend = selector.mix
     scores, neighbors = _match()(
         inputs=[hidden, candidates, mx.array(width), z, mx.array(float(blend))],
-        template=[("CENTER", preserve_center), ("DISTILL", bool(blend))],
+        template=[
+            ("CENTER", preserve_center),
+            ("DISTILL", bool(blend)),
+            ("MAGNITUDE", selector is not None and selector.magnitude_aware),
+        ],
         grid=(batch * count * 32, 1, 1),
         threadgroup=(128, 1, 1),
         output_shapes=[(batch, count)] * 2,

@@ -12,3 +12,4 @@ build/
 *.litertlm
 *.litertlm_*
 *.parquet
+.venv-coreml/

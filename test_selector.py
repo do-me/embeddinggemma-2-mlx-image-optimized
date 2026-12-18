@@ -92,6 +92,26 @@ class SelectorTests(unittest.TestCase):
             np.testing.assert_array_equal(np.asarray(ids), keep)
             np.testing.assert_array_equal(np.asarray(ids)[np.asarray(slots)], partners)
 
+    @unittest.skipUnless(mx.metal.is_available(), "requires Apple GPU")
+    def test_magnitude_aware_matching(self):
+        # All candidates have perfect cosine similarity to their neighbors.
+        # The bottom-middle patch is the closest in magnitude.
+        values = np.array([1, 8, 1, 6, 1, 4, 1, 1.5, 1], dtype=np.float32)
+        x = mx.array(np.broadcast_to(values[None, :, None], (1, 9, 768)).copy())
+        selector = PatchSelector(
+            {
+                "in_proj": mx.zeros((768, 128)),
+                "out_proj": mx.zeros((64, 128)),
+            },
+            0.25,
+            magnitude_aware=True,
+        )
+        chosen, restore = patch_routes(x, 3, 1 / 9, selector=selector)
+        ids = np.asarray(chosen)[0]
+        self.assertNotIn(7, ids)
+        np.testing.assert_array_equal(np.sort(ids), [0, 1, 2, 3, 4, 5, 6, 8])
+        self.assertIn(ids[np.asarray(restore)[0, 7]], (4, 6, 8))
+
 
 if __name__ == "__main__":
     unittest.main()
