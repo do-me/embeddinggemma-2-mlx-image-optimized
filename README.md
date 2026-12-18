@@ -2,9 +2,64 @@
 
 Native MLX image and multimodal inference for [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) on Apple Silicon.
 
-## M3 Max tuning
+## Which model should I use?
 
-On a 128 GB M3 Max, start with **BF16, 8 images per batch, 8 workers and 140 soft tokens** for indexing. Use 280 for fine details or compatibility with an existing 280-token index. The default stays at 280. For a faster first pass, try 100 or 70 and check recall on your own labels.
+**For a new photo search index on an M3 Max, start with dense BF16, 140 soft tokens and 768 dimensions.** If the cost of indexing a large collection matters more, try the [reconstructed 100-token checkpoint](#reconstructing-dense-vision-features-at-100-tokens). It processed about 50 images/s with a small recall loss relative to **dense 100**. Against **dense 280**, the observed gap was larger at 3.56 points for text → image and 1.70 points for image → text.
+
+These configurations use the same [MLX BF16 base model](https://huggingface.co/mlx-community/embeddinggemma-2-bf16). A token budget controls input detail. A patch limit controls how much work the vision encoder does after the first block. The small selector files are optional additions to the base model.
+
+| Use case | Recommended configuration | Images/s | Text → image R@1 | Image → text R@1 |
+|---|---|---:|---:|---:|
+| Highest measured Flickr8k recall, fine details, existing 280-token indexes | [Dense 280](#flickr8k-retrieval-and-throughput), the image API default | 9.84 | 81.88% | 91.30% |
+| General photo search and mixed collections | [Dense 140](#content-adaptive-patch-reduction-on-m3-max) | 23.73 | 80.60% | 91.00% |
+| Faster bulk indexing without extra weights | [100 with 20% patch reduction](#content-adaptive-patch-reduction-on-m3-max), after block 2 | 41.34 | 78.74% | 90.40% |
+| High-volume photo ingestion with about a one-point loss versus dense 100 | [100 with reconstructed selector](#reconstructing-dense-vision-features-at-100-tokens), 576 patches | 49.99 | 78.32% | 89.60% |
+| Higher throughput without selector weights, larger recall loss acceptable | [100 with heuristic selection](#fast-100-token-indexing-on-m3-max), 544 patches | 53.54 | 77.62% | 89.60% |
+| Rough first pass where missed matches are cheap | [Dense 49](#flickr8k-retrieval-and-throughput), experimental | 64.48 | 74.66% | 85.30% |
+
+Rates are guides from separate M3 Max runs on the same 1,000 Flickr8k test images and 5,000 captions. The table uses raw cosine, 8 workers and 768 dimensions. Dense 280 and 49 use a single pass, 140 and the 20% setting use a warm pass, and the two fixed patch limits use three-pass medians. Use the linked paired comparisons for speedups. The standard batches were 8 for dense and fractional reduction, 16 for fixed limits.
+
+### Other constraints
+
+- **Small text, documents or tiny objects** — Start at dense 280 and compare 560 on your own queries. Flickr8k measures photo retrieval. It does not establish OCR accuracy. The fast selectors favor central content.
+- **Several views per item** — Start with [native multiview encoding](#quickstart) at 140 per view for a joint vector. For four compass views, also test averaging four 70-token embeddings and normalizing the result. See the [outdoor evaluation](#representation-quality-mrl--zero-shot-retrieval-findings).
+- **Limited index storage** — Keep BF16 and set `truncate_dim=256` for both images and text. This cuts float32 vector storage from 3,072 to 1,024 bytes before index overhead. Validate the recall tradeoff before truncating.
+- **Limited model memory** — Try `mlx-community/embeddinggemma-2-8bit` with dense inference. The 128 GB M3 Max has ample room for BF16. The fixed patch limits require BF16.
+- **Reproducing the research** — Use `flickr8k-gram.safetensors` to isolate the learned selector. For indexing, prefer `flickr8k-reconstructed.safetensors`, which also restores some of the lost detail in the image features.
+
+## Quickstart
+
+Run from the checkout on Apple Silicon. Install with `uv sync` and run your Python file with `uv run python search.py`. The first run downloads the model. The optional selector paths below are relative to the checkout.
+
+```python
+from pathlib import Path
+from fast_eg2_mlx import FastEmbeddingGemma2
+
+paths = sorted(Path("photos").glob("*.jpg"))
+if not paths:
+    raise SystemExit("Add JPEG files to photos/ first")
+
+runner = FastEmbeddingGemma2()
+images = runner.encode_images(paths, max_soft_tokens=140, batch_size=8, num_workers=8)
+queries = runner.encode_texts(["a dog jumping into water"], prompt_name="SearchQuery")
+scores = queries @ images.T
+print(paths[scores[0].argmax()])
+```
+
+The runner accepts paths, JPEG bytes and PIL images. Keep image inputs unprompted and put `SearchQuery` on the text side. Both encoders return normalized vectors. The dot product above works for a single query. Reserve `row_zscore_similarity` for a bank of multiple prompts because one prompt has zero within-row variance.
+
+For one vector per group of related images, pass a list of groups. Each group in this example contains a ground photo and an aerial photo of the same location.
+
+```python
+groups = [["site1-ground.jpg", "site1-aerial.jpg"], ["site2-ground.jpg", "site2-aerial.jpg"]]
+joint = runner.encode_multiview_groups(
+    groups, view_labels=["Ground view", "Aerial view"], max_soft_tokens=140, batch_size=8
+)
+```
+
+Record the model, token budget, selector, output dimension and prompt with each index. Before switching an existing index, compare both configurations on representative queries.
+
+## M3 Max tuning
 
 ### JPEG throughput at fixed resolution
 
@@ -155,7 +210,7 @@ uv run --extra retrieval python benchmark_adaptive.py test.parquet --passes 3 --
 
 For bulk indexing, use **100 tokens with 20% patch reduction** when a small recall tradeoff is acceptable. On the full Flickr8k test split, warm throughput increased from 34.93 to 41.34 images/s (+18.3%). Text-to-image Recall@1 fell 0.56 percentage points and image-to-text fell 0.10. Removing 25% instead cost 1.30 points on image-to-text.
 
-For **140 tokens with 25% reduction**, warm throughput increased from 23.73 to 30.68 images/s (+29.3%). Recall@1 fell 0.98 and 0.50 points respectively. This was the only setting with both a warm gain of at least 20% and observed losses of at most one point in both directions. The 95% paired intervals for the changes were −1.66 to −0.26 and −1.60 to +0.60 points. The true loss could exceed one point. If changing resolution is an option, dense 100 also deserves consideration. It was faster than adaptive 140 on the warm pass and trailed it by just 0.32 points on text-to-image with equal image-to-text R@1.
+For **140 tokens with 25% reduction**, warm throughput increased from 23.73 to 30.68 images/s (+29.3%). Recall@1 fell 0.98 and 0.50 points respectively. In this fractional sweep it was the only setting with both a warm gain of at least 20% and observed losses of at most one point in both directions. The 95% paired intervals for the changes were −1.66 to −0.26 and −1.60 to +0.60 points. The true loss could exceed one point. If changing resolution is an option, dense 100 also deserves consideration. It was faster than adaptive 140 on the warm pass and trailed it by just 0.32 points on text-to-image with equal image-to-text R@1.
 
 ```python
 from fast_eg2_mlx import FastEmbeddingGemma2
@@ -280,47 +335,7 @@ uv run python benchmark_stream.py /path/to/images --tokens 70 100 140 280
 uv run python -m unittest -v
 ```
 
-## Quickstart
-
-```bash
-uv pip install -e .
-```
-
-```python
-from fast_eg2_mlx import FastEmbeddingGemma2, row_zscore_similarity
-
-runner = FastEmbeddingGemma2("mlx-community/embeddinggemma-2-bf16")  # or -8bit
-
-# Batched images (PIL, Path, str, or raw JPEG bytes)
-img_embs = runner.encode_images(
-    image_paths,
-    max_soft_tokens=140,
-    batch_size=8,
-    num_workers=8,
-    truncate_dim=256,  # Optional Matryoshka truncation: 768, 512, 256, 128
-)
-
-# Texts with official SentenceTransformers prompt catalog
-txt_embs = runner.encode_texts(
-    queries,
-    prompt_name="SearchQuery",
-    batch_size=64,
-    truncate_dim=256,
-)
-
-# Hubness-calibrated zero-shot retrieval scores (see Retrieval section below)
-scores = row_zscore_similarity(img_embs, txt_embs)
-
-# Native multi-view encoding (e.g., 4 cardinal views or ground + aerial in one pass)
-mv_embs = runner.encode_multiview_groups(
-    [[north, east, south, west], ...],
-    view_labels=["North view: ", "East view: ", "South view: ", "West view: "],
-    max_soft_tokens=140,
-    batch_size=8,
-)
-```
-
-Reproduce the speed and fidelity benchmark:
+### Reproduce the speed and fidelity benchmark
 
 ```bash
 uv run --extra bench python benchmark.py --msts 70,140,280 --batch-sizes 1,4,8,16,32
