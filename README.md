@@ -1,10 +1,44 @@
 # embeddinggemma-2-mlx-image-optimized
 
-High-throughput, numerically exact native Apple Silicon (MLX) image and multimodal inference engine for [`google/embeddinggemma-2`](https://huggingface.co/google/embeddinggemma-2).
+Native MLX image and multimodal inference for [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) on Apple Silicon.
 
-Built for large-scale image embedding pipelines (millions of images on Apple Silicon), achieving up to **4.0× lower peak GPU memory** (`13.79 GB → 3.47 GB` at `B=32, mst=280`), **+35% to +710% higher throughput** (`9.33 / 22.77 / 49.39 img/s` across `280 / 140 / 70` soft tokens vs `6.92 img/s` PyTorch MPS and `5.52–7.32 img/s` stock `mlx-vlm`), and **0.99983 mean cosine fidelity** against PyTorch BF16.
+## M3 Max tuning
 
----
+On a 128 GB M3 Max, start with **BF16, 8 images per batch, 8 workers and 140 soft tokens** for indexing. Use 280 for fine details or compatibility with an existing 280-token index. The default stays at 280. For a faster first pass, try 100 or 70 and check recall on your own labels.
+
+### JPEG throughput at fixed resolution
+
+| Token budget | Original img/s | Optimized img/s | Gain | Mean cosine vs original |
+|---:|---:|---:|---:|---:|
+| 70 | 33.49 | 48.72 | +45.5% | 0.99984 |
+| 140 | 18.64 | 22.97 | +23.2% | 0.99995 |
+
+Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each run decoded and resized 96 JPEGs from paths, including output normalization. We resized eight macOS sample pictures to 4032 × 3024, saved them at JPEG quality 94 and repeated the list twelve times. This exercises the decoder on large files with a warm filesystem cache. Mixed aspect ratios, cold compilation and long jobs with existing chunk prefetch can yield different gains. [Raw runs](results/m3_max_fusion.json).
+
+The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
+
+### Choosing a token budget
+
+The following small retrieval check used 43 square macOS user pictures converted to JPEG. Each filename stem was a candidate label encoded with `SearchQuery`. Counts are top-1 matches under raw cosine. The rates below isolate fusion and resolution changes **before** the streaming change. All runs used the same batch size and workers as above.
+
+| Budget | Warm img/s | Image → label | Label → image | Mean cosine vs original 280 |
+|---:|---:|---:|---:|---:|
+| 280 original | 9.98 | 40 | 40 | 0.99999 |
+| 280 fused | 10.50 | 40 | 40 | 0.99997 |
+| 196 fused | 13.89 | 38 | 41 | 0.99183 |
+| 140 fused | 25.47 | 39 | 40 | 0.98304 |
+| 100 fused | 30.78 | 39 | 40 | 0.97939 |
+| 70 fused | 50.68 | 38 | 40 | 0.96889 |
+| 49 fused | 60.19 | 37 | 40 | 0.95619 |
+
+The native runner accepts integer budgets from 49 through 1120. Values outside the standard 70, 140, 280, 560 and 1120 presets are experimental. Pixel dimensions still round down to multiples of 48. Smaller budgets trade detail for speed, especially on text and small objects. The 43-image check is too small to establish general recall. Earlier published results below describe the original implementation.
+
+Run the end-to-end benchmark on a representative directory. It warms each geometry and reports three rates plus cosine against unfused BF16 at the same budget and at 280.
+
+```bash
+uv run python benchmark_stream.py /path/to/images --tokens 70 100 140 280
+uv run python -m unittest -v
+```
 
 ## Quickstart
 
@@ -20,8 +54,8 @@ runner = FastEmbeddingGemma2("mlx-community/embeddinggemma-2-bf16")  # or -8bit
 # Batched images (PIL, Path, str, or raw JPEG bytes)
 img_embs = runner.encode_images(
     image_paths,
-    max_soft_tokens=140,  # {70, 140, 280, 560, 1120}
-    batch_size=32,
+    max_soft_tokens=140,
+    batch_size=8,
     num_workers=8,
     truncate_dim=256,  # Optional Matryoshka truncation: 768, 512, 256, 128
 )
@@ -49,7 +83,7 @@ mv_embs = runner.encode_multiview_groups(
 Reproduce the speed and fidelity benchmark:
 
 ```bash
-uv run python benchmark.py --msts 70,140,280 --batch-sizes 1,4,8,16,32
+uv run --extra bench python benchmark.py --msts 70,140,280 --batch-sizes 1,4,8,16,32
 ```
 
 ---
@@ -77,9 +111,9 @@ For a standard 4:3 photo resized at each `max_soft_tokens` budget:
 
 ---
 
-## 7 Implemented MLX Optimizations
+## Original MLX optimizations
 
-Profiling `mlx-vlm==0.8.5` (`mlx==0.32.5`) on Apple M3 Max identified 7 severe bottlenecks that `fast_eg2_mlx.py` eliminates while remaining bit-level consistent with PyTorch BF16:
+Profiling `mlx-vlm==0.8.5` (`mlx==0.32.5`) on Apple M3 Max identified 7 severe bottlenecks that `fast_eg2_mlx.py` eliminates while maintaining high cosine similarity to PyTorch BF16:
 
 1. **Selective modality loading (`audio_config=None`)**: Prevents loading the unused ~300M audio tower, cutting loaded model footprint from `~1.48 GB` to `0.878 GB` (`BF16`) / `0.624 GB` (`8bit`).
 2. **O(1) 2D positional embedding table lookup**: Stock `mlx-vlm` computes `one_hot(pos, 10240) @ position_embedding_table`, allocating a **`6.6 GB` temporary tensor at `B=32, mst=280`**. Direct gather (`pos_table[0, pos_x] + pos_table[1, pos_y]`) produces the exact same tensor in O(1) memory (`< 5 MB`).
@@ -91,7 +125,7 @@ Profiling `mlx-vlm==0.8.5` (`mlx==0.32.5`) on Apple M3 Max identified 7 severe b
 
 ---
 
-## M3 Max Benchmarks
+## Original M3 Max benchmarks
 
 Environment: **Apple M3 Max (40-core GPU, 128 GB Unified Memory)**, `mlx==0.32.5`, `mlx-vlm==0.8.5`, `transformers==5.27.1`, `torch==2.16.0`, `numpy==2.5.5`, `Pillow==13.0.0`. Full raw JSON in [`results/m3_max_benchmark.json`](results/m3_max_benchmark.json).
 
@@ -180,24 +214,6 @@ Measured on `n=1,500` multi-platform outdoor European scenes (55 multi-label cla
 
 ---
 
-## Next Optimization Goals
+## Additional experiments
 
-High-leverage engineering targets ordered by expected speedup on Apple Silicon:
-
-1. **Fuse QKV (`W_qkv`) and SwiGLU Gate/Up (`W_gate_up`) projections at load time**:
-   Concatenating `q_proj, k_proj, v_proj` into one linear layer and `gate_proj, up_proj` into one linear layer across all 16 ViT + 24 LM layers cuts linear GEMM dispatches by **~3×** (`200 → 80` GEMMs/pass), reducing Metal kernel launch overhead — highest impact at `mst=70/140` and small `B`.
-2. **Custom Metal kernels (`mx.fast.metal_kernel`) for patchify + 2D axial RoPE**:
-   - Fuse `uint8 (B, H, W, 3) → bf16 patchify + 2/255 scaling + pos_emb addition` into one memory pass (eliminating intermediate `reshape/transpose/cast` copies).
-   - Fuse 2D axial RoPE (`split + rotate_half + mul + add + concat` = 8 ops × 2 tensors × 16 layers = 256 ops/pass) into a single threadgroup Metal kernel.
-3. **Eliminate the 28.5% CPU decode bottleneck at `mst=70/140`**:
-   Replace Pillow decode + bicubic resize with `PyTurboJPEG` (libjpeg-turbo DCT 1/2 or 1/4 fast scaling during decode!) + Apple Accelerate (`vImageScale_ARGB8888`) or GPU bilinear/bicubic resize in MLX before patchify. Target: push E2E `mst=70` from `35.3 img/s` to `~48+ img/s`.
-4. **Canonical aspect-ratio snapping (approximate bucketing)**:
-   Web photo corpora contain dozens of rare aspect ratios (e.g., `16:10`, `21:9`, `5:4`, rotated panoramas) that trigger repeated `mx.compile` recompilations and `B=1` tail batches. Snapping incoming aspect ratios within `±3%` to a fixed catalog of 6–8 canonical `(pH, pW)` buckets eliminates cold compile stalls and guarantees full `B=32/64` batches (benchmark cosine drift first).
-5. **FP16 vs BF16 compute ablation on Apple Silicon**:
-   Test `mx.float16` activations/weights for the 16-layer ViT with dynamic overflow auditing (checking QK logits before SDPA and RMSNorm inputs). On M3/M4 GPUs, FP16 can unlock faster MMA throughput than BF16 if dynamic range holds without NaN/cosine drift.
-6. **Compile `encode_multiview_groups` & length-bucketed `encode_texts`**:
-   Currently `encode_multiview_groups` runs eager MLX; compiling per `(sig, n_views)` signature and caching length-bucketed compiled text passes (`L ∈ {32, 64, 128, 256, 512}`) removes eager graph dispatch overhead in multi-view and large text-bank workloads.
-7. **Token-budget cascade (`mst=70 → mst=280`) for web-scale filtering**:
-   Run `mst=70` (`49 img/s`) as a first-pass filter (retaining `0.971` Stage-0 accuracy and `0.517` zero-shot PR) to discard unusable/off-domain photos or score coarse candidates, then encode only the kept subset at `mst=140` or `mst=280`.
-8. **Hybrid GPU + Apple Neural Engine (ANE) pipeline parallelism**:
-   Explore exporting the fixed-bucket `mst=70` ViT subgraph to CoreML (`coremltools` `FLOAT16` / `W8A16`) to run ANE concurrently alongside MLX GPU workers for heterogeneous Apple Silicon throughput scaling.
+FP16 vision and packing the MLP gate and up projections showed no consistent advantage in local trials. Merging nine nearby patches into three after four layers reached 20.52 img/s at 280 on the sample pictures but reduced top-1 image-to-label matches from 40 to 35. These experiments are excluded from the runtime.

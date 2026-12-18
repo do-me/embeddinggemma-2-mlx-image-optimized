@@ -3,23 +3,25 @@
 from __future__ import annotations
 
 import json
-from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections import defaultdict, deque
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 import mlx.core as mx
-import mlx.nn as nn
 import numpy as np
+from mlx import nn
 from mlx_vlm.embedding_loader import load_embedding_model
 from mlx_vlm.models.gemma4.processing_gemma4 import (
-    _SUPPORTED_SOFT_TOKENS,
     get_aspect_ratio_preserving_size,
 )
 from mlx_vlm.utils import get_model_path, load_config, load_processor
 from PIL import Image
+from transformers import AutoTokenizer
 
+from fused_vision import pack_projections
 from multiview import encode_multiview
 from vision_ops import (
     VisionArch,
@@ -51,6 +53,7 @@ class FastEmbeddingGemma2:
         drop_audio: bool = True,
         use_fast_rms_norm: bool = True,
         compile_forward: bool = True,
+        fuse_vision: bool = True,
         quantize_vision_bits: int | None = None,
         quantize_vision_group_size: int = 64,
     ) -> None:
@@ -62,8 +65,7 @@ class FastEmbeddingGemma2:
             cfg["audio_config"] = None
 
         self.model = load_embedding_model(self.model_path, config=cfg)
-        self.processor = load_processor(self.model_path)
-        self.tokenizer = self.processor.tokenizer
+        self.tokenizer = AutoTokenizer.from_pretrained(self.model_path)
         self.compile_forward = compile_forward
 
         if quantize_vision_bits is not None:
@@ -75,13 +77,18 @@ class FastEmbeddingGemma2:
 
         mx.eval(self.model.parameters())
         self.prompts = self._load_prompts()
-        self._init_arch_constants(use_fast_rms_norm)
+        self._init_arch_constants(use_fast_rms_norm, fuse_vision)
         self._vision_geom_cache: dict[tuple[int, int], tuple[mx.array, ...]] = {}
         self._compiled_image_fns: dict[
             tuple[Any, ...], Callable[[mx.array], mx.array]
         ] = {}
         self._text_delim_cache: dict[tuple[int, ...], mx.array] = {}
         self._sliding_mask_cache: dict[int, mx.array] = {}
+
+    @cached_property
+    def processor(self) -> Any:
+        """Load the optional full multimodal processor only on request."""
+        return load_processor(self.model_path)
 
     def _load_prompts(self) -> dict[str, str]:
         st_cfg_path = self.model_path / "config_sentence_transformers.json"
@@ -91,7 +98,7 @@ class FastEmbeddingGemma2:
             json.loads(st_cfg_path.read_text(encoding="utf-8")).get("prompts", {})
         )
 
-    def _init_arch_constants(self, use_fast_rms_norm: bool) -> None:
+    def _init_arch_constants(self, use_fast_rms_norm: bool, fuse_vision: bool) -> None:
         vcfg = self.model.config.vision_config
         tcfg = self.model.config.text_config
         self.patch_size = int(vcfg.patch_size)
@@ -111,6 +118,9 @@ class FastEmbeddingGemma2:
             vis_root_hidden=int(vcfg.hidden_size) ** 0.5,
             dtype=self.dtype,
             use_fast_rms_norm=use_fast_rms_norm,
+            packed_qkv=pack_projections(self.model.vision_tower.encoder.layers)
+            if fuse_vision and use_fast_rms_norm and self.vis_head_dim == 64
+            else (),
         )
         bos_cfg = getattr(tcfg, "bos_token_id", None)
         eos_cfg = getattr(tcfg, "eos_token_id", None)
@@ -207,11 +217,14 @@ class FastEmbeddingGemma2:
     def resize_for_budget(
         self, img: Image.Image, max_soft_tokens: int
     ) -> tuple[np.ndarray, tuple[int, int]]:
-        if max_soft_tokens not in _SUPPORTED_SOFT_TOKENS:
+        if (
+            not isinstance(max_soft_tokens, (int, np.integer))
+            or not 49 <= max_soft_tokens <= 1120
+        ):
             raise ValueError(
-                f"max_soft_tokens must be in {_SUPPORTED_SOFT_TOKENS}, got {max_soft_tokens}"
+                f"max_soft_tokens must be an integer in [49, 1120], got {max_soft_tokens}"
             )
-        max_patches = max_soft_tokens * (self.pool_k**2)
+        max_patches = int(max_soft_tokens) * (self.pool_k**2)
         w, h = img.size
         th, tw = get_aspect_ratio_preserving_size(
             h, w, self.patch_size, max_patches, self.pool_k
@@ -240,32 +253,30 @@ class FastEmbeddingGemma2:
 
     def _run_bucket_batches(
         self,
-        buckets: dict[tuple[int, int], list[tuple[int, np.ndarray]]],
+        batches: Iterator[list[tuple[int, np.ndarray]]],
         prefix_key: tuple[int, ...],
         suffix_key: tuple[int, ...],
-        batch_size: int,
         out: np.ndarray,
     ) -> None:
         pending: tuple[list[int], mx.array] | None = None
-        for (th, tw), items in buckets.items():
+
+        def collect(indices: list[int], result: mx.array) -> None:
+            mx.eval(result)
+            out[indices] = np.asarray(result, dtype=np.float32)
+
+        for items in batches:
+            th, tw = items[0][1].shape[:2]
             fwd = self._get_image_forward(
                 th // self.patch_size, tw // self.patch_size, prefix_key, suffix_key
             )
-            for b0 in range(0, len(items), batch_size):
-                batch_items = items[b0 : b0 + batch_size]
-                idxs = [idx for idx, _ in batch_items]
-                batch_u8 = np.stack([arr for _, arr in batch_items], axis=0)
-                embs_mx = fwd(mx.array(batch_u8))
-                mx.async_eval(embs_mx)
-                if pending is not None:
-                    prev_idxs, prev_mx = pending
-                    mx.eval(prev_mx)
-                    out[prev_idxs] = np.asarray(prev_mx, dtype=np.float32)
-                pending = (idxs, embs_mx)
+            batch = np.stack([arr for _, arr in items])
+            result = fwd(mx.array(batch))
+            mx.async_eval(result)
+            if pending is not None:
+                collect(*pending)
+            pending = ([idx for idx, _ in items], result)
         if pending is not None:
-            prev_idxs, prev_mx = pending
-            mx.eval(prev_mx)
-            out[prev_idxs] = np.asarray(prev_mx, dtype=np.float32)
+            collect(*pending)
 
     def encode_images(
         self,
@@ -279,7 +290,7 @@ class FastEmbeddingGemma2:
         truncate_dim: int | None = None,
         pre_decoded: bool = False,
     ) -> np.ndarray:
-        """Encode images with exact aspect-ratio bucketing and double-buffered CPU prefetch."""
+        """Encode images with exact aspect-ratio bucketing and bounded CPU prefetch."""
         n = len(sources)
         if n == 0:
             return np.zeros((0, truncate_dim or 768), dtype=np.float32)
@@ -295,34 +306,9 @@ class FastEmbeddingGemma2:
             return self.resize_for_budget(img, max_soft_tokens)
 
         out = np.empty((n, 768), dtype=np.float32)
-        chunk_size = max(batch_size * 32, 1024)
-        starts = list(range(0, n, chunk_size))
-
-        with (
-            ThreadPoolExecutor(max_workers=max(1, num_workers)) as decode_pool,
-            ThreadPoolExecutor(max_workers=1) as prefetch_coord,
-        ):
-
-            def _prep_chunk(
-                s_idx: int,
-            ) -> dict[tuple[int, int], list[tuple[int, np.ndarray]]]:
-                e_idx = min(n, s_idx + chunk_size)
-                prepped = list(decode_pool.map(_prep_one, sources[s_idx:e_idx]))
-                buckets: dict[tuple[int, int], list[tuple[int, np.ndarray]]] = (
-                    defaultdict(list)
-                )
-                for local_i, (arr, hw) in enumerate(prepped):
-                    buckets[hw].append((s_idx + local_i, arr))
-                return buckets
-
-            fut = prefetch_coord.submit(_prep_chunk, starts[0])
-            for ci, _ in enumerate(starts):
-                buckets = fut.result()
-                if ci + 1 < len(starts):
-                    fut = prefetch_coord.submit(_prep_chunk, starts[ci + 1])
-                self._run_bucket_batches(
-                    buckets, prefix_key, suffix_key, batch_size, out
-                )
+        with ThreadPoolExecutor(max_workers=max(1, num_workers)) as pool:
+            batches = _stream_batches(pool, _prep_one, sources, batch_size, num_workers)
+            self._run_bucket_batches(batches, prefix_key, suffix_key, out)
 
         return truncate_and_normalize(out, truncate_dim)
 
@@ -394,3 +380,37 @@ class FastEmbeddingGemma2:
             num_workers=num_workers,
             truncate_dim=truncate_dim,
         )
+
+
+def _stream_batches(
+    pool: ThreadPoolExecutor,
+    prepare: Callable[[Any], tuple[np.ndarray, tuple[int, int]]],
+    sources: Sequence[Any],
+    batch_size: int,
+    workers: int,
+) -> Iterator[list[tuple[int, np.ndarray]]]:
+    """Yield full buckets immediately and bound the queue of decoded images."""
+    if batch_size < 1:
+        raise ValueError("batch_size must be positive")
+
+    def decoded() -> Iterator[tuple[np.ndarray, tuple[int, int]]]:
+        depth = max(2 * batch_size, 2 * workers)
+        queue = deque()
+        for source in sources:
+            queue.append(pool.submit(prepare, source))
+            if len(queue) == depth:
+                yield queue.popleft().result()
+        for future in queue:
+            yield future.result()
+
+    buckets: dict[tuple[int, int], list[tuple[int, np.ndarray]]] = defaultdict(list)
+    # Flush rare shapes periodically to cap memory even for panorama-heavy inputs.
+    window = max(1024, 32 * batch_size)
+    for i, (arr, hw) in enumerate(decoded()):
+        buckets[hw].append((i, arr))
+        if len(buckets[hw]) == batch_size:
+            yield buckets.pop(hw)
+        if (i + 1) % window == 0:
+            yield from buckets.values()
+            buckets.clear()
+    yield from buckets.values()

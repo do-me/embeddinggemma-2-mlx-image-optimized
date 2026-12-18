@@ -1,0 +1,315 @@
+{
+  "hardware": "Apple M3 Max 128 GiB",
+  "mlx": "0.33.0",
+  "mlx_vlm": "0.8.5",
+  "model": "mlx-community/embeddinggemma-2-bf16",
+  "batch_size": 8,
+  "workers": 8,
+  "warmup_passes": 1,
+  "large_jpegs": [
+    {
+      "budget": 70,
+      "original": [
+        33.22405062783171,
+        33.485749687567086,
+        33.9025553670323
+      ],
+      "optimized": [
+        47.81912318452508,
+        48.72466263755481,
+        48.746618443869544
+      ],
+      "vs_original": {
+        "min_cos": 0.9996820092201233,
+        "mean_cos": 0.9998355507850647,
+        "p05_cos": 0.9996820092201233,
+        "max_abs_diff": 0.003443825989961624,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 140,
+      "original": [
+        18.461220569860725,
+        18.636821654575076,
+        18.76963586927295
+      ],
+      "optimized": [
+        22.696211183592272,
+        22.968929536342365,
+        23.35425651270205
+      ],
+      "vs_original": {
+        "min_cos": 0.9999294281005859,
+        "mean_cos": 0.9999530911445618,
+        "p05_cos": 0.9999294281005859,
+        "max_abs_diff": 0.001501081045717001,
+        "has_nan": false
+      }
+    }
+  ],
+  "budget_sweep": [
+    {
+      "budget": 70,
+      "fused": false,
+      "images_per_second": [
+        47.77,
+        47.54,
+        47.55
+      ],
+      "image_to_label": 38,
+      "label_to_image": 40,
+      "vs_original_280": {
+        "min_cos": 0.9241787791252136,
+        "mean_cos": 0.968928337097168,
+        "p05_cos": 0.9440759420394897,
+        "max_abs_diff": 0.061542071402072906,
+        "has_nan": false
+      },
+      "vs_original_same_budget": {
+        "min_cos": 0.9999999403953552,
+        "mean_cos": 1.0,
+        "p05_cos": 1.0,
+        "max_abs_diff": 0.0,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 70,
+      "fused": true,
+      "images_per_second": [
+        50.82,
+        50.68,
+        50.68
+      ],
+      "image_to_label": 38,
+      "label_to_image": 40,
+      "vs_original_280": {
+        "min_cos": 0.9249035120010376,
+        "mean_cos": 0.968894362449646,
+        "p05_cos": 0.9454429149627686,
+        "max_abs_diff": 0.0633036345243454,
+        "has_nan": false
+      },
+      "vs_original_same_budget": {
+        "min_cos": 0.9991999268531799,
+        "mean_cos": 0.9998840689659119,
+        "p05_cos": 0.9996941089630127,
+        "max_abs_diff": 0.004919776692986488,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 140,
+      "fused": false,
+      "images_per_second": [
+        24.17,
+        24.11,
+        24.22
+      ],
+      "image_to_label": 38,
+      "label_to_image": 40,
+      "vs_original_280": {
+        "min_cos": 0.9624109268188477,
+        "mean_cos": 0.9831038117408752,
+        "p05_cos": 0.9671509861946106,
+        "max_abs_diff": 0.04971935600042343,
+        "has_nan": false
+      },
+      "vs_original_same_budget": {
+        "min_cos": 0.9999691247940063,
+        "mean_cos": 0.9999858736991882,
+        "p05_cos": 0.9999775290489197,
+        "max_abs_diff": 0.0011514108628034592,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 140,
+      "fused": true,
+      "images_per_second": [
+        25.4,
+        25.47,
+        25.51
+      ],
+      "image_to_label": 39,
+      "label_to_image": 40,
+      "vs_original_280": {
+        "min_cos": 0.9621927738189697,
+        "mean_cos": 0.9830376505851746,
+        "p05_cos": 0.9670531749725342,
+        "max_abs_diff": 0.0497242771089077,
+        "has_nan": false
+      },
+      "vs_original_same_budget": {
+        "min_cos": 0.9997579455375671,
+        "mean_cos": 0.9999400973320007,
+        "p05_cos": 0.9998777508735657,
+        "max_abs_diff": 0.0027711130678653717,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 280,
+      "fused": false,
+      "images_per_second": [
+        10.13,
+        9.98,
+        9.95
+      ],
+      "image_to_label": 40,
+      "label_to_image": 40,
+      "vs_original_280": {
+        "min_cos": 0.999982476234436,
+        "mean_cos": 0.9999896883964539,
+        "p05_cos": 0.9999859929084778,
+        "max_abs_diff": 0.0008291760459542274,
+        "has_nan": false
+      },
+      "vs_original_same_budget": {
+        "min_cos": 0.999982476234436,
+        "mean_cos": 0.9999896883964539,
+        "p05_cos": 0.9999859929084778,
+        "max_abs_diff": 0.0008291760459542274,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 280,
+      "fused": true,
+      "images_per_second": [
+        10.66,
+        10.5,
+        10.35
+      ],
+      "image_to_label": 40,
+      "label_to_image": 40,
+      "vs_original_280": {
+        "min_cos": 0.9998998045921326,
+        "mean_cos": 0.999966025352478,
+        "p05_cos": 0.9999181032180786,
+        "max_abs_diff": 0.002047766000032425,
+        "has_nan": false
+      },
+      "vs_original_same_budget": {
+        "min_cos": 0.9998998045921326,
+        "mean_cos": 0.999966025352478,
+        "p05_cos": 0.9999181032180786,
+        "max_abs_diff": 0.002047766000032425,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 100,
+      "fused": true,
+      "images_per_second": [
+        30.78,
+        29.73,
+        30.88
+      ],
+      "image_to_label": 39,
+      "label_to_image": 40,
+      "vs_original_280": {
+        "min_cos": 0.9360548257827759,
+        "mean_cos": 0.979392945766449,
+        "p05_cos": 0.959114670753479,
+        "max_abs_diff": 0.049535542726516724,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 196,
+      "fused": true,
+      "images_per_second": [
+        13.89,
+        13.83,
+        14.63
+      ],
+      "image_to_label": 38,
+      "label_to_image": 41,
+      "vs_original_280": {
+        "min_cos": 0.9826884865760803,
+        "mean_cos": 0.9918265342712402,
+        "p05_cos": 0.9851455092430115,
+        "max_abs_diff": 0.02671540528535843,
+        "has_nan": false
+      }
+    },
+    {
+      "budget": 49,
+      "fused": true,
+      "images_per_second": [
+        60.19,
+        58.86,
+        61.12
+      ],
+      "image_to_label": 37,
+      "label_to_image": 40,
+      "vs_original_280": {
+        "min_cos": 0.8915006518363953,
+        "mean_cos": 0.9561914801597595,
+        "p05_cos": 0.9206457138061523,
+        "max_abs_diff": 0.06866052001714706,
+        "has_nan": false
+      }
+    }
+  ],
+  "clean_environment_repeat": [
+    {
+      "images": 96,
+      "budget": 70,
+      "batch_size": 8,
+      "num_workers": 8,
+      "fused": true,
+      "images_per_second": [
+        50.159,
+        50.15,
+        49.709
+      ],
+      "median": 50.15,
+      "vs_same_budget": {
+        "min_cos": 0.9996820092201233,
+        "mean_cos": 0.9998355507850647,
+        "p05_cos": 0.9996820092201233,
+        "max_abs_diff": 0.003443825989961624,
+        "has_nan": false
+      },
+      "vs_280": {
+        "min_cos": 0.9425200819969177,
+        "mean_cos": 0.9609305262565613,
+        "p05_cos": 0.9425200819969177,
+        "max_abs_diff": 0.04794955998659134,
+        "has_nan": false
+      }
+    },
+    {
+      "images": 96,
+      "budget": 140,
+      "batch_size": 8,
+      "num_workers": 8,
+      "fused": true,
+      "images_per_second": [
+        23.149,
+        23.227,
+        23.209
+      ],
+      "median": 23.209,
+      "vs_same_budget": {
+        "min_cos": 0.9999294281005859,
+        "mean_cos": 0.9999530911445618,
+        "p05_cos": 0.9999294281005859,
+        "max_abs_diff": 0.001501081045717001,
+        "has_nan": false
+      },
+      "vs_280": {
+        "min_cos": 0.955719530582428,
+        "mean_cos": 0.9754507541656494,
+        "p05_cos": 0.955719530582428,
+        "max_abs_diff": 0.04543081670999527,
+        "has_nan": false
+      }
+    }
+  ],
+  "large_jpeg_workload": "96 paths, 8 sample images repeated 12 times, 4032x3024 JPEG quality 94. Rates in images/s.",
+  "budget_workload": "43 macOS sample pictures, filename stem labels with SearchQuery, before streaming change."
+}

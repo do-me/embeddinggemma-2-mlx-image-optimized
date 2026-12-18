@@ -11,10 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import mlx.core as mx
-import mlx.nn as nn
 import numpy as np
+from mlx import nn
 from mlx_vlm.models.pooling import normalize_embeddings
 from PIL import Image, ImageFile
+
+from fused_vision import packed_heads
 
 ImageFile.LOAD_TRUNCATED_IMAGES = True
 
@@ -29,6 +31,7 @@ class VisionArch:
     vis_root_hidden: float
     dtype: mx.Dtype
     use_fast_rms_norm: bool = True
+    packed_qkv: tuple[mx.array, ...] = ()
 
 
 def rotate_half(x: mx.array) -> mx.array:
@@ -95,6 +98,26 @@ def _vision_norm(x: mx.array, norm_mod: nn.Module, use_fast: bool) -> mx.array:
     return mx.fast.rms_norm(x, w, norm_mod.eps)
 
 
+def _reference_heads(
+    x: mx.array, attn: nn.Module, angles: tuple[mx.array, ...], arch: VisionArch
+) -> tuple[mx.array, mx.array, mx.array]:
+    shape = (*x.shape[:2], arch.vis_heads, arch.vis_head_dim)
+    cos_x, sin_x, cos_y, sin_y = angles
+    q = attn.q_proj(x).reshape(*shape)
+    k_t = attn.k_proj(x).reshape(*shape)
+    v = attn.v_proj(x).reshape(*shape)
+
+    q = _vision_norm(q, attn.q_norm, arch.use_fast_rms_norm)
+    k_t = _vision_norm(k_t, attn.k_norm, arch.use_fast_rms_norm)
+    v = _vision_norm(v, attn._v_norm, arch.use_fast_rms_norm)
+
+    q = apply_cached_2d_rope(q, cos_x, sin_x, cos_y, sin_y).transpose(0, 2, 1, 3)
+    k_t = apply_cached_2d_rope(k_t, cos_x, sin_x, cos_y, sin_y).transpose(0, 2, 1, 3)
+    v = v.transpose(0, 2, 1, 3)
+
+    return q, k_t, v
+
+
 def vision_forward_unpadded(
     model: Any,
     pixels_u8: mx.array,
@@ -104,7 +127,7 @@ def vision_forward_unpadded(
 ) -> mx.array:
     """Unpadded Gemma4 vision encoder + exact 3x3 reshape pooling + vision projection."""
     p_h, p_w = grid_hw
-    pos_emb, cos_x, sin_x, cos_y, sin_y = geom
+    pos_emb = geom[0]
     batch_sz = pixels_u8.shape[0]
     p, k = arch.patch_size, arch.pool_k
 
@@ -115,28 +138,15 @@ def vision_forward_unpadded(
     )
     h = model.vision_tower.patch_embedder.input_proj(patches) + pos_emb
 
-    for layer in model.vision_tower.encoder.layers:
+    for index, layer in enumerate(model.vision_tower.encoder.layers):
         normed = layer.input_layernorm(h)
         attn = layer.self_attn
-        q = attn.q_proj(normed).reshape(
-            batch_sz, p_h * p_w, arch.vis_heads, arch.vis_head_dim
-        )
-        k_t = attn.k_proj(normed).reshape(
-            batch_sz, p_h * p_w, arch.vis_heads, arch.vis_head_dim
-        )
-        v = attn.v_proj(normed).reshape(
-            batch_sz, p_h * p_w, arch.vis_heads, arch.vis_head_dim
-        )
-
-        q = _vision_norm(q, attn.q_norm, arch.use_fast_rms_norm)
-        k_t = _vision_norm(k_t, attn.k_norm, arch.use_fast_rms_norm)
-        v = _vision_norm(v, attn._v_norm, arch.use_fast_rms_norm)
-
-        q = apply_cached_2d_rope(q, cos_x, sin_x, cos_y, sin_y).transpose(0, 2, 1, 3)
-        k_t = apply_cached_2d_rope(k_t, cos_x, sin_x, cos_y, sin_y).transpose(
-            0, 2, 1, 3
-        )
-        v = v.transpose(0, 2, 1, 3)
+        if arch.packed_qkv:
+            q, k_t, v = packed_heads(
+                normed, arch.packed_qkv[index], attn, geom[1:], arch.vis_heads
+            )
+        else:
+            q, k_t, v = _reference_heads(normed, attn, geom[1:], arch)
 
         attn_out = mx.fast.scaled_dot_product_attention(q, k_t, v, scale=1.0)
         attn_out = attn.o_proj(

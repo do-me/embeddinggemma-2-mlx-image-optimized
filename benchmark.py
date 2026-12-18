@@ -193,7 +193,7 @@ def main() -> None:
     ref_embs, stock_perf = bench_stock_mlx(
         images,
         "mlx-community/embeddinggemma-2-bf16",
-        [m for m in msts if m <= 280],
+        [m for m in msts if m in (70, 140, 280)],
         batch_sizes,
     )
     spec = BenchSpec(repo=args.repo, msts=msts, batch_sizes=batch_sizes)
