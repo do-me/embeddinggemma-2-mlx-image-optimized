@@ -100,6 +100,9 @@ class FastEmbeddingGemma2:
                 bits=quantize_vision_bits,
             )
 
+        if selector is not None:
+            projection = self.model.embed_vision.embedding_projection
+            projection.weight = selector.fold_projector(projection.weight)
         mx.eval(self.model.parameters())
         self.prompts = self._load_prompts()
         self._init_arch_constants(

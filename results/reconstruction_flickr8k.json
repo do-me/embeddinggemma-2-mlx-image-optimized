@@ -1,0 +1,321 @@
+{
+  "images": 1000,
+  "data": "intro/flickr8k test",
+  "selector_sha256": "f7c1910631902b368e31611c9e251257755a2f08cdfaf40452b0946f130df102",
+  "selector_mix": 0.25,
+  "model": "mlx-community/embeddinggemma-2-bf16",
+  "prompt": "SearchQuery",
+  "workers": 8,
+  "reduction_layer": 1,
+  "attention_mass_correction": true,
+  "captions": 5000,
+  "batch_size": 16,
+  "passes": 3,
+  "results": {
+    "100": {
+      "dense": {
+        "images_per_second": [
+          34.728,
+          34.491,
+          33.75
+        ],
+        "median_speedup": 1.0,
+        "median_images_per_second": 34.491,
+        "mean_cosine": 1.0,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 90.5,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.8,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 79.28,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.86,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "limit_576": {
+        "images_per_second": [
+          49.993,
+          49.199,
+          49.472
+        ],
+        "median_speedup": 1.4343,
+        "median_images_per_second": 49.472,
+        "mean_cosine": 0.981151,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 89.6,
+            "delta_pp": -0.9,
+            "paired_95pct_pp": [
+              -2.4,
+              0.6
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.7,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -0.6,
+              0.4
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.6,
+            "delta_pp": -0.1,
+            "paired_95pct_pp": [
+              -0.5,
+              0.2
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.1,
+            "delta_pp": -1.18,
+            "paired_95pct_pp": [
+              -2.06,
+              -0.28
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.42,
+            "delta_pp": -0.28,
+            "paired_95pct_pp": [
+              -0.72,
+              0.14
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.62,
+            "delta_pp": -0.24,
+            "paired_95pct_pp": [
+              -0.6,
+              0.1
+            ]
+          }
+        }
+      },
+      "learned_576": {
+        "images_per_second": [
+          49.994,
+          50.9,
+          49.487
+        ],
+        "median_speedup": 1.4495,
+        "median_images_per_second": 49.994,
+        "mean_cosine": 0.98113,
+        "retrieval": {
+          "i2t_r1": {
+            "recall_pct": 89.6,
+            "delta_pp": -0.9,
+            "paired_95pct_pp": [
+              -2.2,
+              0.5
+            ]
+          },
+          "i2t_r5": {
+            "recall_pct": 98.4,
+            "delta_pp": -0.4,
+            "paired_95pct_pp": [
+              -1.1,
+              0.3
+            ]
+          },
+          "i2t_r10": {
+            "recall_pct": 99.7,
+            "delta_pp": 0.0,
+            "paired_95pct_pp": [
+              -0.4,
+              0.4
+            ]
+          },
+          "t2i_r1": {
+            "recall_pct": 78.32,
+            "delta_pp": -0.96,
+            "paired_95pct_pp": [
+              -1.86,
+              -0.06
+            ]
+          },
+          "t2i_r5": {
+            "recall_pct": 94.8,
+            "delta_pp": 0.1,
+            "paired_95pct_pp": [
+              -0.36,
+              0.56
+            ]
+          },
+          "t2i_r10": {
+            "recall_pct": 97.72,
+            "delta_pp": -0.14,
+            "paired_95pct_pp": [
+              -0.48,
+              0.2
+            ]
+          }
+        }
+      }
+    }
+  },
+  "device": "Apple M3 Max 128 GB",
+  "mlx": "0.33.0",
+  "mlx_vlm": "0.8.5",
+  "precision": "BF16",
+  "calibration": false,
+  "timing": "In-memory JPEG bytes to normalized image embeddings with decode, resize and any compilation. Excludes model and data loading, text encoding and scoring. Pass two reverses the order.",
+  "evaluation": "Raw cosine on first-pass embeddings. Paired 95% intervals resample complete groups of an image and its five captions 2000 times with gallery fixed. The previous heuristic used this test set for exploration.",
+  "sha256": {
+    "train0.parquet": "3f2c53e0312d195175dc6c30d459374dcd05d82d50b08e32058b5f55b26f171d",
+    "train1.parquet": "709ee7d1f5548a180968edfa9f3ea2bedcd21327eed3523981b89be650596501",
+    "dev.parquet": "a3fba5228b25ba45728e8d1e79cb0aed37cab205da5c9f1e6c84f77dfa37278f",
+    "test.parquet": "7eba78d0c3110f723d832e0e063c8bc47a940f47ff3324b6bcc49a31b980100b"
+  },
+  "selector_training": "selector_flickr8k.json",
+  "projection_fit": {
+    "training_images": 2610,
+    "features": "Normalized pooled student tokens mapped to normalized pooled dense vision tokens by ridge regression before the language model",
+    "loss": "MSE on dense residuals, regularized towards the identity",
+    "regularization": 0.2,
+    "scale": 1.0,
+    "captions_used": false
+  },
+  "development": {
+    "split": "intro/flickr8k dev",
+    "images": 1000,
+    "captions": 5000,
+    "selection": "Highest mean of both Recall@1 directions",
+    "runs": [
+      {
+        "ridge": 0.2,
+        "scale": 1.0,
+        "mean_cosine": 0.98107404,
+        "recall_pct": {
+          "i2t_r1": 88.6,
+          "i2t_r5": 98.4,
+          "i2t_r10": 99.4,
+          "t2i_r1": 78.5,
+          "t2i_r5": 94.86,
+          "t2i_r10": 97.74
+        }
+      },
+      {
+        "ridge": 1.0,
+        "scale": 1.0,
+        "mean_cosine": 0.98127556,
+        "recall_pct": {
+          "i2t_r1": 88.7,
+          "i2t_r5": 98.2,
+          "i2t_r10": 99.5,
+          "t2i_r1": 78.34,
+          "t2i_r5": 94.7,
+          "t2i_r10": 97.62
+        }
+      },
+      {
+        "ridge": 0.025,
+        "scale": 0.5,
+        "mean_cosine": 0.9814937,
+        "recall_pct": {
+          "i2t_r1": 88.7,
+          "i2t_r5": 98.2,
+          "i2t_r10": 99.3,
+          "t2i_r1": 78.32,
+          "t2i_r5": 94.74,
+          "t2i_r10": 97.68
+        }
+      }
+    ]
+  },
+  "consecutive_passes": {
+    "note": "Five consecutive full test passes, same 576-patch reconstructed checkpoint. Includes the first pass. Scores checked separately after the timed passes.",
+    "images_per_second": [
+      49.769872094683315,
+      50.51908815738067,
+      50.22017834169666,
+      49.37689333394933,
+      50.08504315120968
+    ],
+    "median_images_per_second": 50.08504315120968,
+    "aggregate_images_per_second": 49.99114244455424,
+    "recall_pct": [
+      {
+        "i2t_r1": 89.6,
+        "i2t_r5": 98.4,
+        "i2t_r10": 99.7,
+        "t2i_r1": 78.32,
+        "t2i_r5": 94.8,
+        "t2i_r10": 97.72
+      },
+      {
+        "i2t_r1": 89.6,
+        "i2t_r5": 98.4,
+        "i2t_r10": 99.7,
+        "t2i_r1": 78.32,
+        "t2i_r5": 94.8,
+        "t2i_r10": 97.72
+      },
+      {
+        "i2t_r1": 89.6,
+        "i2t_r5": 98.4,
+        "i2t_r10": 99.7,
+        "t2i_r1": 78.32,
+        "t2i_r5": 94.8,
+        "t2i_r10": 97.72
+      },
+      {
+        "i2t_r1": 89.6,
+        "i2t_r5": 98.4,
+        "i2t_r10": 99.7,
+        "t2i_r1": 78.32,
+        "t2i_r5": 94.8,
+        "t2i_r10": 97.72
+      },
+      {
+        "i2t_r1": 89.6,
+        "i2t_r5": 98.4,
+        "i2t_r10": 99.7,
+        "t2i_r1": 78.32,
+        "t2i_r5": 94.8,
+        "t2i_r10": 97.72
+      }
+    ]
+  }
+}

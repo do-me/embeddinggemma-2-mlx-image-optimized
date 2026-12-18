@@ -8,6 +8,7 @@ import mlx.core as mx
 import numpy as np
 
 from adaptive_vision import PatchSelector, patch_routes, project_patches
+from fit_projector import projector_delta
 from train_selector import adjacent_cosines, loss
 
 
@@ -27,6 +28,28 @@ class SelectorTests(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 PatchSelector.load("missing.safetensors", mix, limit, layer)
+
+    def test_reconstruct_and_fold(self):
+        # A known full-rank map should be recovered exactly without a penalty.
+        x = np.array([[1.0, 0.0], [1.0, 1.0], [2.0, 1.0]], dtype=np.float32)
+        y = x @ np.array([[2.0, 3.0], [-1.0, 2.0]], dtype=np.float32)
+        weight = mx.array([[1.0, 2.0], [0.0, 1.0], [-1.0, 1.0]])
+        delta = projector_delta(x.T @ x, x.T @ (y - x), weight, ridge=0.0)
+        np.testing.assert_allclose(
+            x @ np.asarray(weight + delta).T, y @ np.asarray(weight).T
+        )
+        state = {
+            "in_proj": mx.zeros((768, 128)),
+            "out_proj": mx.zeros((64, 128)),
+            "projector_delta": mx.ones((512, 768)),
+        }
+        selector = PatchSelector(state, 0.25)
+        before = mx.ones((512, 768), dtype=mx.bfloat16)
+        np.testing.assert_array_equal(
+            np.asarray(selector.fold_projector(before).astype(mx.float32)), 2
+        )
+        with self.assertRaises(ValueError):
+            selector.fold_projector(weight)
 
     def test_bad_checkpoint(self):
         with tempfile.TemporaryDirectory() as directory:

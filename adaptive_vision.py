@@ -37,10 +37,21 @@ class PatchSelector:
     def __post_init__(self):
         weights = self.weights
         expected = {"in_proj": (768, 128), "out_proj": (64, 128)}
+        if "projector_delta" in weights:
+            expected["projector_delta"] = (512, 768)
         if {k: v.shape for k, v in weights.items()} != expected:
             raise ValueError("Unexpected patch selector dimensions")
         if not all(mx.all(mx.isfinite(w)).item() for w in weights.values()):
             raise ValueError("Nonfinite patch selector weights")
+
+    def fold_projector(self, weight: mx.array) -> mx.array:
+        """Apply the optional fitted update once, before compiling inference."""
+        delta = self.weights.get("projector_delta")
+        if delta is None:
+            return weight
+        if weight.shape != delta.shape or weight.dtype != mx.bfloat16:
+            raise ValueError("Expected the standard BF16 image projector")
+        return (weight.astype(mx.float32) + delta).astype(weight.dtype)
 
 
 @cache

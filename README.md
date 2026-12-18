@@ -17,6 +17,45 @@ Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each 
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
 
+## Reconstructing dense vision features at 100 tokens
+
+**Raw Recall@1 fell 0.96 points for text → image and 0.90 points for image → text.** The 100-token path kept 576 patches after block one. It reached a median of 49.994 images/s (+45.0%) in a three-way comparison on the 128 GB M3 Max, just below 50.
+
+| 100-token path | Passes in images/s | Median | Text → image R@1 | Image → text R@1 | Text → image R@5 | Image → text R@5 |
+|---|---|---:|---:|---:|---:|---:|
+| Dense | 34.728 / 34.491 / 33.750 | 34.491 | 79.28% | 90.50% | 94.70% | 98.80% |
+| Heuristic 576 | 49.993 / 49.199 / 49.472 | 49.472 | 78.10% | 89.60% | 94.42% | 98.70% |
+| Distilled 576 + fitted projector | 49.994 / 50.900 / 49.487 | 49.994 | 78.32% | 89.60% | 94.80% | 98.40% |
+
+A separate five-pass run of this checkpoint alone gave **50.085 images/s median** (49.770, 50.519, 50.220, 49.377, 50.085) and 49.991 images/s overall, including the first pass. All five passes gave identical recall. Throughput varies with load and compilation.
+
+Each pass encodes all 1,000 test JPEGs from memory through normalized output with batch size 16 and 8 workers. The three-way comparison reverses order on pass two. The 5,000 SearchQuery captions are scored by raw cosine, without calibration or reranking. Timing excludes model and Parquet loading, caption encoding and search. Paired 95% intervals for the Recall@1 changes were −1.86 to −0.06 and −2.20 to +0.50 points. These observations cannot establish a sub-point loss on other data.
+
+```python
+from fast_eg2_mlx import FastEmbeddingGemma2
+
+runner = FastEmbeddingGemma2(
+    fast_patch_limit=576,
+    reduction_layer=1,
+    patch_selector="selectors/flickr8k-reconstructed.safetensors",
+    selector_mix=0.25,
+)
+vectors = runner.encode_images(paths, max_soft_tokens=100, batch_size=16, num_workers=8)
+```
+
+This optional checkpoint combines the selector below with a learned update to the image projector. It uses no captions during training. We took the first complete batches covering at least 2,600 training images after excluding every twentieth batch, giving 2,610 images. Each output cell provides a pair of normalized 768-dimensional features from the reduced and dense towers. With sparse features X and dense targets Y, ridge regression fits X·A to Y−X. We scale the penalty by the mean diagonal of XᵀX. The runner adds the corresponding projection update once before compiling inference. The text encoder, scoring function and number of inference layers stay unchanged.
+
+We compared three fits on the 1,000-image development split and selected the best average Recall@1. A relative penalty of 0.2 with the full update reached 78.50% text → image and 88.60% image → text, versus 78.80% and 89.30% dense. [Full test and development results](results/reconstruction_flickr8k.json) include timings, paired intervals and the other fits. The original heuristic was explored on this same test set. Check the tradeoff on an independent collection, especially for off-center subjects or OCR.
+
+The approach draws on [reconstruction distillation for token reduction](https://arxiv.org/abs/2612.19728) and [Nemotron 3.5 Embed's frozen language backbone and projector training](https://arxiv.org/html/2612.02850v1). The closed-form fit and local patch objective here are specific to this experiment.
+
+Run from the checkout with the Parquet files downloaded as described below. The second command is only for refitting.
+
+```bash
+uv run --extra retrieval python benchmark_adaptive.py test.parquet --fast-limits 576 --selector selectors/flickr8k-reconstructed.safetensors --passes 3 --batch-size 16
+uv run --extra retrieval python fit_projector.py train0.parquet train1.parquet --selector selectors/flickr8k-gram.safetensors --output new-reconstructed.safetensors
+```
+
 ## Distilled patch selection at 100 tokens
 
 **Experimental.** The learned selector reached 50.91 images/s but missed a strict one-point Recall@1 limit in both directions. It recovered one additional text query out of 5,000 versus the heuristic and lost one image query out of 1,000. The heuristic requires no additional weights and remains the simpler choice.
