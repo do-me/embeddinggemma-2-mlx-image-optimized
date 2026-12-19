@@ -741,3 +741,39 @@ Measured on `n=1,500` multi-platform outdoor European scenes (55 multi-label cla
 ## Additional experiments
 
 FP16 vision and packing the MLP gate and up projections showed no consistent advantage in local trials. Merging nine nearby patches into three after four layers reached 20.52 img/s at 280 on the sample pictures but reduced top-1 image-to-label matches from 40 to 35. These experiments are excluded from the runtime.
+
+## References
+
+### Models, data and retrieval
+
+- [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) — Google’s model card documents the encoder and retrieval prompts.
+- MLX checkpoints ([BF16](https://huggingface.co/mlx-community/embeddinggemma-2-bf16), [8-bit](https://huggingface.co/mlx-community/embeddinggemma-2-8bit), [MXFP8](https://huggingface.co/mlx-community/embeddinggemma-2-mxfp8), [4-bit](https://huggingface.co/mlx-community/embeddinggemma-2-4bit)) — We compared embedding fidelity, speed and memory across four weight formats.
+- [Flickr8k](https://huggingface.co/datasets/intro/flickr8k) — The training split supplied fitting data and the test split supplied 1,000 images and 5,000 captions.
+- [SigLIP 2](https://arxiv.org/abs/2502.14786) — We used two variants as baselines for outdoor scene retrieval.
+- [Matryoshka Representation Learning](https://arxiv.org/abs/2205.13147) — We tested shorter embedding prefixes to reduce index size.
+- [Nearest Neighbor Normalization Improves Multimodal Retrieval](https://arxiv.org/abs/2410.24114) — This inspired the optional query-bank correction for images that rank highly across unrelated queries.
+
+### Token reduction, distillation and pruning
+
+- [Token Merging (ToMe)](https://arxiv.org/abs/2210.09461) — Our local matcher uses proportional attention to account for the patches each representative replaces.
+- [MaMe & MaRe](https://arxiv.org/abs/2604.13432) — We tested merging and restoring patches within each 3×3 pooling cell.
+- [RAPID](https://arxiv.org/abs/2606.08156) — We tested reducing the patch count twice during encoding.
+- [DINOv3](https://arxiv.org/abs/2508.10104) — Gram anchoring inspired the selector’s objective of matching neighboring patch similarities.
+- [Collaborative Token Reduction with Reconstruction Distillation](https://arxiv.org/abs/2612.19728) — We trained the reduced encoder to recover dense visual features.
+- [Nemotron 3.5 Embed and Rerank](https://arxiv.org/abs/2612.02850) — We refit the image projector while keeping the language model frozen.
+- [Retraining-Free Depth Pruning of Vision Transformers](https://arxiv.org/abs/2610.15005) — This motivated replacing vision block 3 with a learned residual.
+- [Remove, Compensate, Fold or Factorize?](https://arxiv.org/abs/2612.05711) — We adapted least-squares recovery to prune feed-forward channels and attention heads.
+- [DropKS](https://arxiv.org/abs/2612.03052) — Strassen–Winograd multiplication showed no speedup over MLX in our tests.
+
+### Inference on Apple Silicon
+
+- [MLX](https://github.com/ml-explore/mlx) and [MLX-VLM](https://github.com/Neywa-Labs/mlx-vlm) — These provide the GPU runtime, model loader and stock inference baseline.
+- [PyTorch MPS](https://docs.pytorch.org/docs/stable/notes/mps.html) and [Transformers](https://github.com/huggingface/transformers) — The original benchmarks used PyTorch BF16 as the numerical reference.
+- [MLX compilation](https://ml-explore.github.io/mlx/build/html/usage/compile.html) and [custom Metal kernels](https://ml-explore.github.io/mlx/build/html/dev/custom_metal_kernels.html) — We compile by image shape and fuse patch matching, pooling and transformer operations.
+- [FlashAttention](https://arxiv.org/abs/2205.14135) — Grouping images by shape lets MLX run attention without padding masks.
+- [RMSNorm](https://arxiv.org/abs/1910.07467) and [rotary position embeddings](https://arxiv.org/abs/2104.09864) — One Metal kernel normalizes attention heads and applies cached two-dimensional rotations.
+- [Deploying Transformers on the Apple Neural Engine](https://machinelearning.apple.com/research/neural-engine-transformers) — We use channels-first tensors and 1×1 convolutions for offloaded feed-forward layers.
+- [Core ML Tools](https://github.com/apple/coremltools), [compute units](https://developer.apple.com/documentation/coreml/mlcomputeunits/cpuandneuralengine) and [output buffers](https://developer.apple.com/documentation/coreml/mlpredictionoptions/outputbackings) — We convert selected layers, exclude the GPU and pass FP16 buffers directly.
+- [Google’s LiteRT accelerators](https://developers.googleblog.com/run-gemma-4-faster-on-desktop-with-new-litert-accelerators/), [quickstart](https://developers.google.com/edge/litert/next/litert_lm_npu) and [EmbeddingGemma 2 packages](https://huggingface.co/litert-community/embeddinggemma-2-740m-litert-lm) — We compared LiteRT Metal and CoreAI with MLX.
+- [LiteRT-LM backend](https://github.com/google-ai-edge/LiteRT-LM/blob/main/runtime/executor/litert_compiled_model_executor_utils.cc#L1515-L1531) and [CoreAI device preferences](https://developer.apple.com/documentation/coreai/specializationoptions/preferredcomputeunitkind) — Requesting the Neural Engine still permits fallback.
+- [macgtop GPU monitoring](https://github.com/Acelogic/macgtop/blob/main/docs/GPU_MONITORING_RESEARCH.md) — We used per-process Metal counters to check GPU activity during accelerator tests.
