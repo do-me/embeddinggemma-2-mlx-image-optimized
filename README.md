@@ -4,7 +4,7 @@ Native MLX image and multimodal inference for [EmbeddingGemma 2](https://hugging
 
 ## Which model should I use?
 
-**For a new photo search index on an M3 Max, start with dense BF16, 140 soft tokens and 768 dimensions.** For high-volume indexing, use the [100-token bridge checkpoint](#learned-residual-at-100-tokens). It reached 53.78 images/s and lost 0.38 and 0.10 points of Recall@1 relative to **dense 100**. Against **dense 280**, the observed gaps were 2.98 and 0.90 points.
+**For a new photo search index on an M3 Max, start with dense BF16, 140 soft tokens and 768 dimensions.** For sustained bulk indexing, use the [100-token GPU and Neural Engine pipeline](#gpu-and-neural-engine-pipeline-at-100-tokens). It reached 60.94 images/s with the included bridge checkpoint. Recall@1 fell by 0.22 and 0.40 percentage points versus **dense 100**. For short jobs, use the [same checkpoint on MLX](#learned-residual-at-100-tokens) to skip Core ML setup.
 
 These configurations use the same [MLX BF16 base model](https://huggingface.co/mlx-community/embeddinggemma-2-bf16). A token budget controls input detail. A patch limit controls how much work the vision encoder does after the first block. The small selector files are optional additions to the base model.
 
@@ -13,7 +13,8 @@ These configurations use the same [MLX BF16 base model](https://huggingface.co/m
 | Highest measured Flickr8k recall, fine details, existing 280-token indexes | [Dense 280](#flickr8k-retrieval-and-throughput), the image API default | 9.84 | 81.88% | 91.30% |
 | General photo search and mixed collections | [Dense 140](#content-adaptive-patch-reduction-on-m3-max) | 23.73 | 80.60% | 91.00% |
 | Faster bulk indexing without extra weights | [100 with 20% patch reduction](#content-adaptive-patch-reduction-on-m3-max), after block 2 | 41.34 | 78.74% | 90.40% |
-| High-volume photo ingestion with a sub-point loss versus dense 100 in our test | [100 with bridge checkpoint](#learned-residual-at-100-tokens), 576 patches | 53.78 | 78.90% | 90.40% |
+| Short batches or MLX-only deployment | [100 with bridge checkpoint](#learned-residual-at-100-tokens), 576 patches | 53.78 | 78.90% | 90.40% |
+| Sustained indexing with the included weights and both accelerators | [100 with pipelined bridge](#gpu-and-neural-engine-pipeline-at-100-tokens), 576 patches | 60.94 | 79.06% | 90.10% |
 | Bulk indexing near 60 images/s, one-time fit available | [Combined 544](#combining-width-pruning-and-block-replacement), magnitude-aware matching | 60.365 | 78.36% | 89.50% |
 | Higher throughput without selector weights, larger recall loss acceptable | [100 with heuristic selection](#fast-100-token-indexing-on-m3-max), 544 patches | 53.54 | 77.62% | 89.60% |
 | Rough first pass where missed matches are cheap | [Dense 49](#flickr8k-retrieval-and-throughput), experimental | 64.48 | 74.66% | 85.30% |
@@ -73,6 +74,49 @@ Record the model, token budget, selector, output dimension and prompt with each 
 Medians of three warm runs, batch 8, 8 workers, MLX 0.33.0, mlx-vlm 0.8.5. Each run decoded and resized 96 JPEGs from paths, including output normalization. We resized eight macOS sample pictures to 4032 × 3024, saved them at JPEG quality 94 and repeated the list twelve times. This exercises the decoder on large files with a warm filesystem cache. Mixed aspect ratios, cold compilation and long jobs with existing chunk prefetch can yield different gains. [Raw runs](results/m3_max_fusion.json).
 
 The runner now submits each full aspect bucket immediately while worker threads continue decoding. It preserves the input order and flushes partial batches periodically. The old pipeline waited for a whole chunk before submitting any work. Dense BF16 vision layers also use one packed QKV projection and a Metal kernel that combines head RMS normalization with axial rotation. The packed weights add about 54 MiB. Reduction order changes BF16 rounding. Pass `fuse_vision=False` for the previous math. Quantized vision projections and `use_fast_rms_norm=False` use the reference path.
+
+## GPU and Neural Engine pipeline at 100 tokens
+
+**All three passes exceeded 60 images/s.** Overlapping batches increased throughput by 13.5% over running the same bridge on MLX alone and by 70.7% over dense 100. Scheduling the two devices serially was slower than using just the GPU. Its embeddings were identical to the overlapping run.
+
+| 100-token path | Passes in images/s | Median | Text → image R@1 | Image → text R@1 | Change vs dense in points |
+|---|---|---:|---:|---:|---:|
+| Dense, MLX | 34.976 / 35.701 / 35.712 | 35.701 | 79.28% | 90.50% | — |
+| Bridge 576, MLX | 52.678 / 53.698 / 53.729 | 53.698 | 78.90% | 90.40% | −0.38 / −0.10 |
+| Bridge 576, serial MLX and Core ML | 40.998 | — | 79.06% | 90.10% | −0.22 / −0.40 |
+| **Bridge 576, overlapping batches** | 60.293 / 61.546 / 60.935 | **60.935** | **79.06%** | **90.10%** | **−0.22 / −0.40** |
+
+The [paired benchmark](results/pipeline_flickr8k.json) used all 1,000 Flickr8k test images and all 5,000 SearchQuery captions on a 128 GB M3 Max with macOS 27.2.1, MLX 0.33.0 and Core ML Tools 9.0. We timed in-memory JPEG decoding through normalized output with batch size 16 and 8 workers. The middle pass ran in reverse order. The three timed passes gave identical vectors for each configuration. We excluded loading, setup, caption encoding and search. Adding the measured 2.78 seconds of pipeline setup to the first pass gives 51.65 images/s for a one-off 1,000-image job.
+
+Retrieval used raw cosine with no calibration or reranking. Against dense 100, the net change was 11 fewer correct caption queries and 4 fewer correct image queries. Paired 95% bootstrap intervals were −1.14 to +0.72 points and −2.00 to +1.20 points. Both allow losses above one point on other samples. We evaluated several configurations on this split. Validate on independent photos before relying on a strict bound.
+
+The [pipeline](ane_pipeline.py) keeps two image batches in flight. While Core ML runs a feed-forward layer for one batch, MLX can process the other batch on the GPU. Each batch resumes on the GPU with its own Core ML output. Attention, patch selection, pooling and the language tower stay on MLX. A single image has no second batch to overlap.
+
+The default uses the checked-in [bridge](selectors/flickr8k-bridge.safetensors), 576 retained patches and the feed-forward layers of vision blocks 5, 7, 9, 11, 13 and 15. The [native bridge](ane_bridge.m) passes FP16 activations to Core ML and supplies [output buffers](https://developer.apple.com/documentation/coreml/mlpredictionoptions/outputbackings) directly. Core ML [excludes the GPU](https://developer.apple.com/documentation/coreml/mlcomputeunits/cpuandneuralengine). Setup checks that the compute plan prefers the Neural Engine for the offloaded operations. CPU fallback remains possible. The plan and queue counts do not measure simultaneous hardware utilization.
+
+All six layers preferred the Neural Engine for all five compute operations each. Every image used all six layers. Of 6,000 Core ML predictions per pass, 5,958 ran with another GPU batch submitted. Mean embedding cosine to the GPU-only bridge was 0.99984. The small numerical differences come from changing the compute path, and persist when we disable overlap.
+
+### Run the pipeline
+
+Use the checkout on Apple Silicon with Xcode Command Line Tools installed. Create the pipeline once per indexing job to amortize conversion and compilation. The example uses the standard image delimiters and returns 768-dimensional unit vectors in input order.
+
+```python
+from ane_pipeline import ImagePipeline
+from compress_vision import load_bridge
+
+with ImagePipeline(load_bridge()) as pipeline:
+    vectors = pipeline.encode_images(paths, batch_size=16, num_workers=8)
+    print(pipeline.stats)
+```
+
+Run the example with `uv run --with coremltools==9.0 python index.py`. If an aspect ratio prevents reduction to the fixed patch count, that batch stays on MLX and contributes to `gpu_only_images`. Use `overlap=False` for the serial control. The default `FastEmbeddingGemma2` API has no Core ML dependency.
+
+To repeat the comparison, use [the full Flickr8k test file](#reproduce) and run from the checkout. Add `--blocks` followed by increasing one-based block numbers to change the split.
+
+```bash
+uv run --extra retrieval --with coremltools==9.0 python benchmark_pipeline.py test.parquet \
+    --passes 3 --serial
+```
 
 ## Combining width pruning and block replacement
 
@@ -192,7 +236,7 @@ For a control we gave Core ML a separate job with [GPU execution excluded](https
 | MLX Bridge 576, first 512 development images | 51.66 / 52.76 images/s | 52.72 / 52.69 images/s |
 | Core ML single feed-forward layer | 685 / 683 calls/s | 533 / 514 calls/s |
 
-The MLX outputs were identical. The Core ML layer slowed down during overlap while MLX maintained its throughput. These layer calls produce no extra image embeddings. A full pipeline would need enough independent work to overlap and enough speed to cover synchronization and tensor transfers.
+The MLX outputs were identical. The Core ML layer slowed down during overlap while MLX maintained its throughput. This synthetic control produced no extra image embeddings. The [full image pipeline](#gpu-and-neural-engine-pipeline-at-100-tokens) measures the end-to-end gain with real activations and includes synchronization and tensor transfers.
 
 [Raw counters and repeat runs](results/device_overlap.json) include the per-process [AGX counters](https://github.com/Acelogic/macgtop/blob/main/docs/GPU_MONITORING_RESEARCH.md). These are macOS implementation details. An empty list means no matching counter was found. A summed counter delta measures queue time and should not be read as a percentage of model operators.
 

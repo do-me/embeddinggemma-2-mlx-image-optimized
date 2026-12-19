@@ -13,6 +13,8 @@ from time import perf_counter, sleep
 
 import numpy as np
 
+from ane_runtime import compile_mlp, vision_weights
+
 
 def metal_times():
     """Read only this process's AGX Metal counters. An empty list means no records."""
@@ -72,47 +74,14 @@ def trace_litert(path, rows):
         ]
 
 
-def compile_mlp(weights):
-    import coremltools as ct
-    from coremltools.converters.mil import Builder as mb
-    from coremltools.converters.mil.mil import types
-    from coremltools.models.compute_plan import MLComputePlan
-
-    shape = (1, 768, 1, 576)
-    spec = mb.TensorSpec(shape=shape, dtype=types.fp16)
-
-    @mb.program(input_specs=[spec], opset_version=ct.target.iOS18)
-    def mlp(x):
-        gate = mb.conv(x=x, weight=weights["gate"])
-        activated = mb.gelu(x=gate, mode="TANH_APPROXIMATION")
-        hidden = mb.mul(x=activated, y=mb.conv(x=x, weight=weights["up"]))
-        return mb.conv(x=hidden, weight=weights["down"])
-
-    units = ct.ComputeUnit.CPU_AND_NE
-    model = ct.convert(
-        mlp,
-        convert_to="mlprogram",
-        minimum_deployment_target=ct.target.iOS18,
-        compute_units=units,
-        compute_precision=ct.precision.FLOAT16,
-    )
-    plan = MLComputePlan.load_from_path(
-        model.get_compiled_model_path(), compute_units=units
-    )
-    devices = []
-    for op in plan.model_structure.program.functions["main"].block.operations:
-        usage = plan.get_compute_device_usage_for_mlprogram_operation(op)
-        if usage:
-            devices.append(
-                (op.operator_name, type(usage.preferred_compute_device).__name__)
-            )
-    x = np.random.default_rng(42).standard_normal(shape).astype(np.float16)
-    return devices, lambda: model.predict({"x": x})
-
-
 def coreml_worker(path):
     with np.load(path) as weights:
-        devices, predict = compile_mlp(weights)
+        model, devices = compile_mlp(weights, 576)
+    x = np.random.default_rng(42).standard_normal((1, 768, 1, 576)).astype(np.float16)
+
+    def predict():
+        return model.predict({"x": x})
+
     for _ in range(4):
         if not all(np.isfinite(v).all() for v in predict().values()):
             raise ValueError("Nonfinite Core ML prediction")
@@ -128,17 +97,6 @@ def coreml_worker(path):
         else:
             raise ValueError("Unknown worker command")
         print(json.dumps(stats), flush=True)
-
-
-def save_weights(runner, path):
-    import mlx.core as mx
-
-    mlp = runner.model.vision_tower.encoder.layers[8].mlp
-    weights = {}
-    for name in ("gate", "up", "down"):
-        weight = getattr(mlp, f"{name}_proj").linear.weight
-        weights[name] = np.asarray(weight.astype(mx.float16))[:, :, None, None]
-    np.savez(path, **weights)
 
 
 def overlap(worker, runner, images):
@@ -177,7 +135,7 @@ def run_control(python, rows):
     runner = load_bridge()
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "mlp.npz"
-        save_weights(runner, path)
+        np.savez(path, **vision_weights(runner, 8))
         with subprocess.Popen(
             [python, __file__, "--worker", path],
             stdin=subprocess.PIPE,

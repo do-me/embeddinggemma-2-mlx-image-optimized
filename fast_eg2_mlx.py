@@ -28,7 +28,7 @@ from vision_ops import (
     VisionArch,
     _stream_batches,
     build_vision_bucket_cache,
-    language_forward_unpadded,
+    image_text_stage,
     open_image_rgb,
     read_tar_members_grouped,
     row_zscore_similarity,
@@ -244,28 +244,13 @@ class FastEmbeddingGemma2:
             return fn
 
         geom = self._get_vision_geom(p_h, p_w)
-        pre_emb = self._embed_token_ids(prefix_ids)
-        suf_emb = self._embed_token_ids(suffix_ids)
-        n_soft = (p_h // self.pool_k) * (p_w // self.pool_k)
-        sliding_mask = self._get_sliding_mask(
-            pre_emb.shape[1] + n_soft + suf_emb.shape[1]
-        )
+        finish = image_text_stage(self, p_h, p_w, prefix_ids, suffix_ids)
 
         def _forward(pixels_u8: mx.array) -> mx.array:
-            batch_sz = pixels_u8.shape[0]
             vis_emb = vision_forward_unpadded(
                 self.model, pixels_u8, (p_h, p_w), geom, self.vision_arch
             )
-            pre = mx.broadcast_to(
-                pre_emb, (batch_sz, pre_emb.shape[1], pre_emb.shape[2])
-            )
-            suf = mx.broadcast_to(
-                suf_emb, (batch_sz, suf_emb.shape[1], suf_emb.shape[2])
-            )
-            seq = mx.concatenate([pre, vis_emb, suf], axis=1)
-            return language_forward_unpadded(
-                self.model.language_model, seq, sliding_mask, self._text_weights
-            )
+            return finish(vis_emb)
 
         if self.compile_forward:
             _forward = mx.compile(_forward)

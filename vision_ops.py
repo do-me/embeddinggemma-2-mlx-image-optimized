@@ -141,13 +141,23 @@ def vision_hidden_states(
     collect_grams: bool = False,
 ) -> tuple[mx.array, mx.array | None, tuple[mx.array, ...]]:
     """Capture 1-based block outputs or alternating attention and MLP input Grams."""
-    residual = arch.selector.weights.get("block3_residual") if arch.selector else None
-    if collect_grams and residual is not None:
-        raise ValueError("Cannot fit widths on a replaced block")
-    if collect_grams and (capture or arch.fast_patch_limit is None):
-        raise ValueError("Gram collection requires the fast path without state capture")
+    state = vision_input(model, pixels_u8, grid_hw, geom, arch)
+    final, states = vision_layers(
+        model, state, grid_hw, arch, capture=capture, collect_grams=collect_grams
+    )
+    return final.h, final.restore, states
+
+
+@dataclass(frozen=True)
+class VisionState:
+    h: mx.array
+    angles: tuple[mx.array, ...]
+    restore: mx.array | None = None
+    bias: mx.array | None = None
+
+
+def vision_input(model, pixels_u8, grid_hw, geom, arch) -> VisionState:
     p_h, p_w = grid_hw
-    states = []
     pos_emb = geom[0]
     batch_sz = pixels_u8.shape[0]
     p = arch.patch_size
@@ -159,13 +169,36 @@ def vision_hidden_states(
     )
     h = model.vision_tower.patch_embedder.input_proj(patches) + pos_emb
 
+    return VisionState(h, geom[1:])
+
+
+def vision_layers(
+    model,
+    state: VisionState,
+    grid_hw,
+    arch: VisionArch,
+    *,
+    start: int = 0,
+    stop_before_mlp: int | None = None,
+    capture: tuple[int, ...] = (),
+    collect_grams: bool = False,
+) -> tuple[VisionState, tuple[mx.array, ...]]:
+    """Resume at a block boundary and optionally pause after its attention residual."""
+    residual = arch.selector.weights.get("block3_residual") if arch.selector else None
+    if collect_grams and residual is not None:
+        raise ValueError("Cannot fit widths on a replaced block")
+    if collect_grams and (capture or arch.fast_patch_limit is None):
+        raise ValueError("Gram collection requires the fast path without state capture")
+    h, angles, restore, bias = state.h, state.angles, state.restore, state.bias
+    p_h, p_w = grid_hw
+    batch_sz = h.shape[0]
+    states = []
     fraction = arch.patch_reduction
     if arch.fast_patch_limit is not None:
         fraction = min(0.5, max(0.0, 1.0 - arch.fast_patch_limit / (p_h * p_w)))
-    angles = geom[1:]
-    restore = None
-    bias = None
-    for index, layer in enumerate(model.vision_tower.encoder.layers):
+    layers = model.vision_tower.encoder.layers
+    for index in range(start, len(layers)):
+        layer = layers[index]
         if fraction and index == arch.reduction_layer:
             chosen, restore = patch_routes(
                 h,
@@ -200,6 +233,8 @@ def vision_hidden_states(
         attn_out = attn.o_proj(attn_out)
         h = h + layer.post_attention_layernorm(attn_out)
 
+        if index == stop_before_mlp:
+            break
         features = layer.pre_feedforward_layernorm(h)
         if arch.fast_patch_limit is None:
             ffw = layer.mlp(features)
@@ -213,7 +248,7 @@ def vision_hidden_states(
 
         if index + 1 in capture:
             states.append(h)
-    return h, restore, tuple(states)
+    return VisionState(h, angles, restore, bias), tuple(states)
 
 
 def vision_forward_unpadded(
@@ -224,10 +259,14 @@ def vision_forward_unpadded(
     arch: VisionArch,
 ) -> mx.array:
     """Unpadded Gemma4 vision encoder + exact 3x3 reshape pooling + vision projection."""
-    p_h, p_w = grid_hw
-    batch_sz = pixels_u8.shape[0]
-    k = arch.pool_k
     h, restore, _ = vision_hidden_states(model, pixels_u8, grid_hw, geom, arch)
+    return pool_vision(model, h, restore, grid_hw, arch)
+
+
+def pool_vision(model, h, restore, grid_hw, arch):
+    p_h, p_w = grid_hw
+    batch_sz = h.shape[0]
+    k = arch.pool_k
     if restore is not None and arch.fast_patch_limit is not None:
         pooled = restore_pool(h, restore, p_w)
     else:
@@ -243,6 +282,27 @@ def vision_forward_unpadded(
         )
     pooled = pooled * mx.array(arch.vis_root_hidden, dtype=arch.dtype)
     return model.embed_vision(pooled)
+
+
+def image_text_stage(runner, p_h, p_w, prefix_ids, suffix_ids):
+    """Share delimiter handling and language projection across image pipelines."""
+    pre_emb = runner._embed_token_ids(prefix_ids)
+    suf_emb = runner._embed_token_ids(suffix_ids)
+    n_soft = (p_h // runner.pool_k) * (p_w // runner.pool_k)
+    sliding_mask = runner._get_sliding_mask(
+        pre_emb.shape[1] + n_soft + suf_emb.shape[1]
+    )
+
+    def finish(vis_emb):
+        batch_sz = vis_emb.shape[0]
+        pre = mx.broadcast_to(pre_emb, (batch_sz, pre_emb.shape[1], pre_emb.shape[2]))
+        suf = mx.broadcast_to(suf_emb, (batch_sz, suf_emb.shape[1], suf_emb.shape[2]))
+        seq = mx.concatenate([pre, vis_emb, suf], axis=1)
+        return language_forward_unpadded(
+            runner.model.language_model, seq, sliding_mask, runner._text_weights
+        )
+
+    return finish
 
 
 def language_forward_unpadded(
