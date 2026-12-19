@@ -1,0 +1,712 @@
+{
+  "data": "intro/flickr8k test",
+  "images": 1000,
+  "captions": 5000,
+  "prompt": "SearchQuery",
+  "model": "mlx-community/embeddinggemma-2-bf16",
+  "max_soft_tokens": 100,
+  "batch_size": 16,
+  "workers": 8,
+  "passes": 3,
+  "scoring": "raw cosine",
+  "description": "Initial prototype. All reduced models use the bridge, hybrid width plan and magnitude-aware matching. Blocks are 1-based. The middle pass ran in reverse order. All repeat passes reproduced the first-pass embeddings exactly.",
+  "hybrid_sha256": "a8e02e07929e5575a3abaed78830f071d5c9e6405ce4ccd307f3ade268ca1ee1",
+  "results": {
+    "dense": {
+      "patch_limit": null,
+      "blocks": [],
+      "images_per_second": [
+        34.951,
+        35.706,
+        35.685
+      ],
+      "median_images_per_second": 35.685,
+      "mean_cosine_to_dense": 1.0,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 90.4,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.8,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.7,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 79.26,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.68,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.82,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "gpu_576": {
+      "patch_limit": 576,
+      "blocks": [],
+      "images_per_second": [
+        57.124,
+        58.469,
+        58.425
+      ],
+      "median_images_per_second": 58.425,
+      "mean_cosine_to_dense": 0.9753021001815796,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 89.2,
+          "delta_pp": -1.2,
+          "paired_95pct_pp": [
+            -2.8,
+            0.4
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.2,
+          "delta_pp": -0.6,
+          "paired_95pct_pp": [
+            -1.3,
+            0.0
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.4,
+          "delta_pp": -0.3,
+          "paired_95pct_pp": [
+            -0.8,
+            0.1
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 78.54,
+          "delta_pp": -0.72,
+          "paired_95pct_pp": [
+            -1.66,
+            0.24
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.6,
+          "delta_pp": -0.08,
+          "paired_95pct_pp": [
+            -0.66,
+            0.46
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.9,
+          "delta_pp": 0.08,
+          "paired_95pct_pp": [
+            -0.3,
+            0.44
+          ]
+        }
+      }
+    },
+    "pipeline_576_5": {
+      "patch_limit": 576,
+      "blocks": [
+        7,
+        9,
+        11,
+        13,
+        15
+      ],
+      "images_per_second": [
+        62.095,
+        66.749,
+        66.276
+      ],
+      "median_images_per_second": 66.276,
+      "mean_cosine_to_dense": 0.9753057956695557,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 89.3,
+          "delta_pp": -1.1,
+          "paired_95pct_pp": [
+            -2.6,
+            0.5
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.2,
+          "delta_pp": -0.6,
+          "paired_95pct_pp": [
+            -1.3,
+            0.0
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.4,
+          "delta_pp": -0.3,
+          "paired_95pct_pp": [
+            -0.8,
+            0.1
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 78.62,
+          "delta_pp": -0.64,
+          "paired_95pct_pp": [
+            -1.58,
+            0.34
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.7,
+          "delta_pp": 0.02,
+          "paired_95pct_pp": [
+            -0.54,
+            0.58
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.84,
+          "delta_pp": 0.02,
+          "paired_95pct_pp": [
+            -0.36,
+            0.36
+          ]
+        }
+      },
+      "mean_cosine_to_gpu": 0.9998735189437866
+    },
+    "pipeline_576_4": {
+      "patch_limit": 576,
+      "blocks": [
+        6,
+        9,
+        12,
+        15
+      ],
+      "images_per_second": [
+        63.625,
+        65.332,
+        65.762
+      ],
+      "median_images_per_second": 65.332,
+      "mean_cosine_to_dense": 0.9753064513206482,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 89.3,
+          "delta_pp": -1.1,
+          "paired_95pct_pp": [
+            -2.7,
+            0.5
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.2,
+          "delta_pp": -0.6,
+          "paired_95pct_pp": [
+            -1.3,
+            0.0
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.5,
+          "delta_pp": -0.2,
+          "paired_95pct_pp": [
+            -0.6,
+            0.2
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 78.68,
+          "delta_pp": -0.58,
+          "paired_95pct_pp": [
+            -1.54,
+            0.42
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.72,
+          "delta_pp": 0.04,
+          "paired_95pct_pp": [
+            -0.54,
+            0.58
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.86,
+          "delta_pp": 0.04,
+          "paired_95pct_pp": [
+            -0.36,
+            0.38
+          ]
+        }
+      },
+      "mean_cosine_to_gpu": 0.9998631477355957
+    },
+    "pipeline_560_4": {
+      "patch_limit": 560,
+      "blocks": [
+        6,
+        9,
+        12,
+        15
+      ],
+      "images_per_second": [
+        64.719,
+        66.46,
+        66.719
+      ],
+      "median_images_per_second": 66.46,
+      "mean_cosine_to_dense": 0.9739251732826233,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 88.7,
+          "delta_pp": -1.7,
+          "paired_95pct_pp": [
+            -3.3,
+            -0.198
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 97.9,
+          "delta_pp": -0.9,
+          "paired_95pct_pp": [
+            -1.7,
+            -0.1
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.3,
+          "delta_pp": -0.4,
+          "paired_95pct_pp": [
+            -1.0,
+            0.1
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 78.34,
+          "delta_pp": -0.92,
+          "paired_95pct_pp": [
+            -1.94,
+            0.14
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.58,
+          "delta_pp": -0.1,
+          "paired_95pct_pp": [
+            -0.66,
+            0.46
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.74,
+          "delta_pp": -0.08,
+          "paired_95pct_pp": [
+            -0.52,
+            0.3
+          ]
+        }
+      }
+    },
+    "gpu_544": {
+      "patch_limit": 544,
+      "blocks": [],
+      "images_per_second": [
+        59.915,
+        61.369,
+        61.344
+      ],
+      "median_images_per_second": 61.344,
+      "mean_cosine_to_dense": 0.9722187519073486,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 89.5,
+          "delta_pp": -0.9,
+          "paired_95pct_pp": [
+            -2.4,
+            0.7
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.0,
+          "delta_pp": -0.8,
+          "paired_95pct_pp": [
+            -1.6,
+            0.0
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.3,
+          "delta_pp": -0.4,
+          "paired_95pct_pp": [
+            -1.0,
+            0.1
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 78.36,
+          "delta_pp": -0.9,
+          "paired_95pct_pp": [
+            -1.92,
+            0.14
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.44,
+          "delta_pp": -0.24,
+          "paired_95pct_pp": [
+            -0.84,
+            0.34
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.84,
+          "delta_pp": 0.02,
+          "paired_95pct_pp": [
+            -0.42,
+            0.42
+          ]
+        }
+      }
+    },
+    "pipeline_544_5": {
+      "patch_limit": 544,
+      "blocks": [
+        7,
+        9,
+        11,
+        13,
+        15
+      ],
+      "images_per_second": [
+        67.707,
+        69.047,
+        69.095
+      ],
+      "median_images_per_second": 69.047,
+      "mean_cosine_to_dense": 0.9722411036491394,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 89.6,
+          "delta_pp": -0.8,
+          "paired_95pct_pp": [
+            -2.3,
+            0.8
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 97.8,
+          "delta_pp": -1.0,
+          "paired_95pct_pp": [
+            -1.9,
+            -0.2
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.3,
+          "delta_pp": -0.4,
+          "paired_95pct_pp": [
+            -1.0,
+            0.1
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 78.22,
+          "delta_pp": -1.04,
+          "paired_95pct_pp": [
+            -2.081,
+            0.04
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.34,
+          "delta_pp": -0.34,
+          "paired_95pct_pp": [
+            -0.92,
+            0.22
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.82,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            -0.44,
+            0.4
+          ]
+        }
+      },
+      "mean_cosine_to_gpu": 0.9998563528060913
+    }
+  },
+  "development": {
+    "data": "intro/flickr8k dev",
+    "images": 1000,
+    "captions": 5000,
+    "passes": 1,
+    "dense_recall_pct": {
+      "t2i_r1": 78.8,
+      "i2t_r1": 89.3
+    },
+    "results": [
+      {
+        "model": "hybrid",
+        "magnitude_aware": true,
+        "patch_limit": 544,
+        "blocks": [
+          7,
+          11,
+          15
+        ],
+        "images_per_second": 66.331,
+        "recall_pct": {
+          "i2t_r1": 89.0,
+          "t2i_r1": 77.76
+        }
+      },
+      {
+        "model": "hybrid",
+        "magnitude_aware": true,
+        "patch_limit": 576,
+        "blocks": [
+          6,
+          9,
+          12,
+          15
+        ],
+        "images_per_second": 61.952,
+        "recall_pct": {
+          "i2t_r1": 89.5,
+          "t2i_r1": 78.24
+        }
+      },
+      {
+        "model": "hybrid",
+        "magnitude_aware": true,
+        "patch_limit": 560,
+        "blocks": [
+          6,
+          9,
+          12,
+          15
+        ],
+        "images_per_second": 63.853,
+        "recall_pct": {
+          "i2t_r1": 88.8,
+          "t2i_r1": 78.12
+        }
+      },
+      {
+        "model": "hybrid",
+        "magnitude_aware": true,
+        "patch_limit": 544,
+        "blocks": [
+          7,
+          9,
+          11,
+          13,
+          15
+        ],
+        "images_per_second": 67.444,
+        "recall_pct": {
+          "i2t_r1": 89.0,
+          "t2i_r1": 77.84
+        }
+      },
+      {
+        "model": "hybrid",
+        "magnitude_aware": true,
+        "patch_limit": 576,
+        "blocks": [
+          7,
+          9,
+          11,
+          13,
+          15
+        ],
+        "images_per_second": 64.94,
+        "recall_pct": {
+          "i2t_r1": 89.5,
+          "t2i_r1": 78.22
+        }
+      },
+      {
+        "model": "bridge",
+        "magnitude_aware": false,
+        "patch_limit": 576,
+        "blocks": [
+          7,
+          9,
+          11,
+          13,
+          15
+        ],
+        "images_per_second": 59.614,
+        "recall_pct": {
+          "i2t_r1": 89.1,
+          "i2t_r5": 98.4,
+          "i2t_r10": 99.5,
+          "t2i_r1": 78.64,
+          "t2i_r5": 94.76,
+          "t2i_r10": 97.58
+        }
+      },
+      {
+        "model": "bridge",
+        "magnitude_aware": false,
+        "patch_limit": 576,
+        "blocks": [
+          5,
+          7,
+          9,
+          11,
+          13,
+          15
+        ],
+        "images_per_second": 61.513,
+        "recall_pct": {
+          "i2t_r1": 88.8,
+          "i2t_r5": 98.4,
+          "i2t_r10": 99.4,
+          "t2i_r1": 78.62,
+          "t2i_r5": 94.76,
+          "t2i_r10": 97.74
+        }
+      },
+      {
+        "model": "front",
+        "magnitude_aware": false,
+        "patch_limit": 576,
+        "blocks": [
+          7,
+          9,
+          11,
+          13,
+          15
+        ],
+        "images_per_second": 64.723,
+        "recall_pct": {
+          "i2t_r1": 89.2,
+          "i2t_r5": 98.2,
+          "i2t_r10": 99.2,
+          "t2i_r1": 78.72,
+          "t2i_r5": 94.66,
+          "t2i_r10": 97.62
+        }
+      },
+      {
+        "model": "front",
+        "magnitude_aware": false,
+        "patch_limit": 576,
+        "blocks": [
+          5,
+          7,
+          9,
+          11,
+          13,
+          15
+        ],
+        "images_per_second": 65.752,
+        "recall_pct": {
+          "i2t_r1": 89.1,
+          "i2t_r5": 98.0,
+          "i2t_r10": 99.2,
+          "t2i_r1": 78.58,
+          "t2i_r5": 94.72,
+          "t2i_r10": 97.62
+        }
+      }
+    ]
+  },
+  "final_verification": {
+    "description": "Full untimed rerun of dense and pipeline_544_5 with the released implementation. The caption gallery and 544-patch output matched the prototype exactly. Dense embeddings differed slightly. All deltas in this section use the released dense implementation.",
+    "text_max_abs_diff_to_prototype": 0.0,
+    "dense_max_abs_diff_to_prototype": 0.0030668899416923523,
+    "dense_mean_cosine_to_prototype": 0.9999738335609436,
+    "pipeline_544_5_max_abs_diff_to_prototype": 0.0,
+    "dense_recall_pct": {
+      "i2t_r1": 90.5,
+      "i2t_r5": 98.8,
+      "i2t_r10": 99.7,
+      "t2i_r1": 79.28,
+      "t2i_r5": 94.7,
+      "t2i_r10": 97.86
+    },
+    "pipeline_544_5": {
+      "i2t_r1": {
+        "recall_pct": 89.6,
+        "delta_pp": -0.9,
+        "paired_95pct_pp": [
+          -2.4,
+          0.7
+        ]
+      },
+      "i2t_r5": {
+        "recall_pct": 97.8,
+        "delta_pp": -1.0,
+        "paired_95pct_pp": [
+          -1.9,
+          -0.2
+        ]
+      },
+      "i2t_r10": {
+        "recall_pct": 99.3,
+        "delta_pp": -0.4,
+        "paired_95pct_pp": [
+          -1.0,
+          0.1
+        ]
+      },
+      "t2i_r1": {
+        "recall_pct": 78.22,
+        "delta_pp": -1.06,
+        "paired_95pct_pp": [
+          -2.12,
+          0.0
+        ]
+      },
+      "t2i_r5": {
+        "recall_pct": 94.34,
+        "delta_pp": -0.36,
+        "paired_95pct_pp": [
+          -0.94,
+          0.2
+        ]
+      },
+      "t2i_r10": {
+        "recall_pct": 97.82,
+        "delta_pp": -0.04,
+        "paired_95pct_pp": [
+          -0.48,
+          0.36
+        ]
+      }
+    }
+  }
+}

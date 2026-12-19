@@ -6,20 +6,27 @@ Native MLX image and multimodal inference for [EmbeddingGemma 2](https://hugging
 
 **For a new photo search index on an M3 Max, start with dense BF16, 140 soft tokens and 768 dimensions.** For sustained bulk indexing, use the [100-token GPU and Neural Engine pipeline](#gpu-and-neural-engine-pipeline-at-100-tokens). It reached 60.94 images/s with the included bridge checkpoint. Recall@1 fell by 0.22 and 0.40 percentage points versus **dense 100**. For short jobs, use the [same checkpoint on MLX](#learned-residual-at-100-tokens) to skip Core ML setup.
 
-These configurations use the same [MLX BF16 base model](https://huggingface.co/mlx-community/embeddinggemma-2-bf16). A token budget controls input detail. A patch limit controls how much work the vision encoder does after the first block. The small selector files are optional additions to the base model.
+![Speed versus quality on the M3 Max. Dense 280 has the best recall, Dense 140 is the general-purpose choice, and only Bridge 576 on the GPU and Neural Engine exceeds 60 images/s while losing less than one point in both retrieval directions.](results/speed_quality.svg)
+
+**Higher means better retrieval. Farther right means faster indexing.** Each point shows the worse of the two Recall@1 changes from dense 100 on Flickr8k. The circled bridge lost 0.22 and 0.40 points, so it sits at −0.40. GPU-only Combined 544 sits exactly at −1.00 and misses the strict cutoff. Dense 49 falls below the chart at −5.20 points.
+
+All configurations use the [same BF16 base model](https://huggingface.co/mlx-community/embeddinggemma-2-bf16). Dense labels give the soft-token budget. The other approaches use 100 soft tokens. Numbers such as 576 and 544 give the patch count retained inside the vision encoder.
 
 | Use case | Recommended configuration | Images/s | Text → image R@1 | Image → text R@1 |
 |---|---|---:|---:|---:|
 | Highest measured Flickr8k recall, fine details, existing 280-token indexes | [Dense 280](#flickr8k-retrieval-and-throughput), the image API default | 9.84 | 81.88% | 91.30% |
 | General photo search and mixed collections | [Dense 140](#content-adaptive-patch-reduction-on-m3-max) | 23.73 | 80.60% | 91.00% |
+| Reference for the 100-token optimizations | [Dense 100](#gpu-and-neural-engine-pipeline-at-100-tokens) | 35.70 | 79.28% | 90.50% |
 | Faster bulk indexing without extra weights | [100 with 20% patch reduction](#content-adaptive-patch-reduction-on-m3-max), after block 2 | 41.34 | 78.74% | 90.40% |
-| Short batches or MLX-only deployment | [100 with bridge checkpoint](#learned-residual-at-100-tokens), 576 patches | 53.78 | 78.90% | 90.40% |
+| Short batches or MLX-only deployment | [Bridge 576 on GPU](#gpu-and-neural-engine-pipeline-at-100-tokens) | 53.70 | 78.90% | 90.40% |
 | Sustained indexing with the included weights and both accelerators | [100 with pipelined bridge](#gpu-and-neural-engine-pipeline-at-100-tokens), 576 patches | 60.94 | 79.06% | 90.10% |
-| Bulk indexing near 60 images/s, one-time fit available | [Combined 544](#combining-width-pruning-and-block-replacement), magnitude-aware matching | 60.365 | 78.36% | 89.50% |
+| MLX-only indexing near 60 images/s with a one-time fit | [Combined 544 on GPU](#combining-width-pruning-and-block-replacement) | 60.37 | 78.36% | 89.50% |
+| Faster indexing with both accelerators and a larger image → text loss | [Narrow 576](#how-much-faster-can-pruning-go), experimental | 64.53 | 78.44% | 89.10% |
+| Highest measured throughput with a one-time fit | [Combined 544 on both accelerators](#how-much-faster-can-pruning-go), experimental | 69.05 | 78.22% | 89.60% |
 | Higher throughput without selector weights, larger recall loss acceptable | [100 with heuristic selection](#fast-100-token-indexing-on-m3-max), 544 patches | 53.54 | 77.62% | 89.60% |
 | Rough first pass where missed matches are cheap | [Dense 49](#flickr8k-retrieval-and-throughput), experimental | 64.48 | 74.66% | 85.30% |
 
-Rates are guides from separate M3 Max runs on the same 1,000 Flickr8k test images and 5,000 captions. The table uses raw cosine, 8 workers and 768 dimensions. Dense 280 and 49 use a single pass, 140 and the 20% setting use a warm pass, and the fixed patch limits use three-pass medians. Use the linked paired comparisons for speedups. The standard batches were 8 for dense and fractional reduction, 16 for fixed limits.
+The [chart](plot_tradeoff.py) and table use separate M3 Max runs on the same 1,000 Flickr8k test images and 5,000 captions with raw cosine, 8 workers and 768 dimensions. Dense 280 and 49 use a single pass. Dense 140 and 20% reduction use a warm pass. Those four used batch size 8. The rest use three-pass medians at batch size 16. Rates exclude model setup. Use the linked paired comparisons for speedups and uncertainty.
 
 ### Other constraints
 
@@ -116,6 +123,21 @@ To repeat the comparison, use [the full Flickr8k test file](#reproduce) and run 
 ```bash
 uv run --extra retrieval --with coremltools==9.0 python benchmark_pipeline.py test.parquet \
     --passes 3 --serial
+```
+
+### How much faster can pruning go?
+
+The [initial sweep](results/pipeline_sweep_flickr8k.json) peaked at **69.05 images/s** with [Combined 544](#combining-width-pruning-and-block-replacement) and five offloaded layers. We rechecked all 1,000 images with the released code. The 544-patch vectors and all caption vectors matched exactly. The dense reference changed slightly from 79.26% / 90.40% to 79.28% / 90.50%. At 78.22% / 89.60%, Combined 544 missed the strict target against both references. Its losses against the released dense encoder were 1.06 / 0.90 points. To repeat it, add `--widths build/width/hybrid.safetensors --patches 544 --magnitude-aware --blocks 7 9 11 13 15` to the benchmark command.
+
+The [narrower 576-patch model](results/pipeline_front_flickr8k.json) reached 64.53 images/s with the six Core ML layers used by Bridge 576. Its Recall@1 was 78.44% / 89.10%, down 0.84 / 1.40 points from dense 100. The GPU-only version already lost 0.80 / 1.30 points at 57.43 images/s. Most of the loss came from pruning. On the development split the overlapping version lost just 0.22 / 0.20 points, which illustrates the uncertainty across splits.
+
+The `front` plan removes 1,024 feed-forward channels per block in the first six blocks while keeping all attention heads. As with the hybrid plan, loading the bridge skips the original block 3. To reproduce this experiment, [download training shard 0](#fit-once-and-reuse) for the one-time projection fit.
+
+```bash
+uv run --extra retrieval python compress_vision.py train0.parquet \
+    --plan front --output build/width/front.safetensors
+uv run --extra retrieval --with coremltools==9.0 python benchmark_pipeline.py test.parquet \
+    --widths build/width/front.safetensors --passes 3 --serial
 ```
 
 ## Combining width pruning and block replacement

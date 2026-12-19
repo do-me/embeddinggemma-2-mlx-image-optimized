@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="558" viewBox="0 0 1000 558" role="img" aria-labelledby="title description">
+<title id="title">M3 Max speed versus retrieval quality on Flickr8k</title>
+<desc id="description">Each point shows the smaller of the two directional Recall@1 changes. The shaded area requires more than 60 images per second and less than one point lost in each direction.</desc>
+<rect width="100%" height="100%" fill="white"/>
+<g font-family="Arial, Helvetica, sans-serif">
+<text x="25" y="34" fill="#172b40" font-size="18" text-anchor="start" font-weight="700">Worst Recall@1 change vs dense 100 (percentage points)</text>
+<circle cx="624" cy="28" r="7.5" fill="#295d9e" stroke="white" stroke-width="2"/>
+<text x="640" y="34" fill="#172b40" font-size="17" text-anchor="start" font-weight="400">GPU</text>
+<path d="M718 18l10 10 -10 10 -10 -10Z" fill="#006c59" stroke="white" stroke-width="2"/>
+<text x="735" y="34" fill="#172b40" font-size="17" text-anchor="start" font-weight="400">GPU + Neural Engine</text>
+<rect x="774.5" y="67" width="190.5" height="268" fill="#def5ea"/>
+<path d="M139.5 67V469" stroke="#dce4ec"/>
+<text x="139.5" y="498" fill="#495e71" font-size="17" text-anchor="middle" font-weight="400">10</text>
+<path d="M266.5 67V469" stroke="#dce4ec"/>
+<text x="266.5" y="498" fill="#495e71" font-size="17" text-anchor="middle" font-weight="400">20</text>
+<path d="M393.5 67V469" stroke="#dce4ec"/>
+<text x="393.5" y="498" fill="#495e71" font-size="17" text-anchor="middle" font-weight="400">30</text>
+<path d="M520.5 67V469" stroke="#dce4ec"/>
+<text x="520.5" y="498" fill="#495e71" font-size="17" text-anchor="middle" font-weight="400">40</text>
+<path d="M647.5 67V469" stroke="#dce4ec"/>
+<text x="647.5" y="498" fill="#495e71" font-size="17" text-anchor="middle" font-weight="400">50</text>
+<path d="M774.5 67V469" stroke="#21816d" stroke-dasharray="6 5"/>
+<text x="774.5" y="498" fill="#495e71" font-size="17" text-anchor="middle" font-weight="400">60</text>
+<path d="M901.5 67V469" stroke="#dce4ec"/>
+<text x="901.5" y="498" fill="#495e71" font-size="17" text-anchor="middle" font-weight="400">70</text>
+<path d="M76.0 67.0H965.0" stroke="#dce4ec"/>
+<text x="60" y="73.0" fill="#495e71" font-size="17" text-anchor="end" font-weight="400">+1.0</text>
+<path d="M76.0 134.0H965.0" stroke="#dce4ec"/>
+<text x="60" y="140.0" fill="#495e71" font-size="17" text-anchor="end" font-weight="400">+0.5</text>
+<path d="M76.0 201.0H965.0" stroke="#9aabb9"/>
+<text x="60" y="207.0" fill="#495e71" font-size="17" text-anchor="end" font-weight="400">0</text>
+<path d="M76.0 268.0H965.0" stroke="#dce4ec"/>
+<text x="60" y="274.0" fill="#495e71" font-size="17" text-anchor="end" font-weight="400">−0.5</text>
+<path d="M76.0 335.0H965.0" stroke="#21816d" stroke-dasharray="6 5"/>
+<text x="60" y="341.0" fill="#495e71" font-size="17" text-anchor="end" font-weight="400">−1.0</text>
+<path d="M76.0 402.0H965.0" stroke="#dce4ec"/>
+<text x="60" y="408.0" fill="#495e71" font-size="17" text-anchor="end" font-weight="400">−1.5</text>
+<path d="M76.0 469.0H965.0" stroke="#dce4ec"/>
+<text x="60" y="475.0" fill="#495e71" font-size="17" text-anchor="end" font-weight="400">−2.0</text>
+<text x="869.75" y="93" fill="#006c59" font-size="17" text-anchor="middle" font-weight="700">Over 60 images/s</text>
+<text x="869.75" y="116" fill="#006c59" font-size="17" text-anchor="middle" font-weight="700">Loss under 1 point</text>
+<text x="520.5" y="534" fill="#172b40" font-size="18" text-anchor="middle" font-weight="700">Throughput (images/s)</text>
+<g><title>Dense 280, 9.84 images/s, +0.80 points</title>
+<circle cx="137.47" cy="93.8" r="7.5" fill="#295d9e" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="152.47" y="99.8" fill="#172b40" font-size="18" text-anchor="start" font-weight="700">Dense 280</text>
+</g></g>
+<g><title>Dense 140, 23.734 images/s, +0.50 points</title>
+<circle cx="313.92" cy="134.0" r="7.5" fill="#295d9e" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="328.92" y="140.0" fill="#172b40" font-size="18" text-anchor="start" font-weight="700">Dense 140</text>
+</g></g>
+<g><title>Dense 100, 35.701 images/s, +0.00 points</title>
+<circle cx="465.9" cy="201.0" r="7.5" fill="#295d9e" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="465.9" y="184.0" fill="#172b40" font-size="18" text-anchor="middle" font-weight="700">Dense 100</text>
+</g></g>
+<g><title>20% reduction, 41.343 images/s, -0.54 points</title>
+<circle cx="537.56" cy="273.36" r="7.5" fill="#295d9e" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="521.56" y="279.36" fill="#172b40" font-size="18" text-anchor="end" font-weight="700">20% reduction</text>
+</g></g>
+<g><title>Bridge 576, 53.698 images/s, -0.38 points</title>
+<circle cx="694.46" cy="251.92" r="7.5" fill="#295d9e" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="680.46" y="257.91999999999996" fill="#172b40" font-size="18" text-anchor="end" font-weight="700">Bridge 576</text>
+</g></g>
+<g><title>Bridge 576, 60.935 images/s, -0.40 points</title>
+<circle cx="786.37" cy="254.6" r="13" fill="white" stroke="#006c59" stroke-width="2"/>
+<path d="M786.37 244.6l10 10 -10 10 -10 -10Z" fill="#006c59" stroke="white" stroke-width="2"/>
+<g stroke="#def5ea" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="803.37" y="251.6" fill="#006c59" font-size="18" text-anchor="start" font-weight="700">Bridge 576</text>
+<text x="803.37" y="274.6" fill="#006c59" font-size="17" text-anchor="start" font-weight="400">60.94 images/s</text>
+</g></g>
+<g><title>Combined 544, 60.365 images/s, -1.00 points</title>
+<circle cx="779.14" cy="335.0" r="7.5" fill="#295d9e" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="763.14" y="323.0" fill="#172b40" font-size="18" text-anchor="end" font-weight="700">Combined 544</text>
+</g></g>
+<g><title>Combined 544, 69.047 images/s, -1.06 points</title>
+<path d="M889.4 333.04l10 10 -10 10 -10 -10Z" fill="#006c59" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="889.4" y="372.04" fill="#006c59" font-size="18" text-anchor="middle" font-weight="700">Combined 544</text>
+</g></g>
+<g><title>Narrow 576, 64.527 images/s, -1.40 points</title>
+<path d="M831.99 378.6l10 10 -10 10 -10 -10Z" fill="#006c59" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="831.99" y="417.6" fill="#006c59" font-size="18" text-anchor="middle" font-weight="700">Narrow 576</text>
+</g></g>
+<g><title>Heuristic 544, 53.536 images/s, -1.66 points</title>
+<circle cx="692.41" cy="423.44" r="7.5" fill="#295d9e" stroke="white" stroke-width="2"/>
+<g stroke="white" stroke-width="4" stroke-linejoin="round" paint-order="stroke fill">
+<text x="678.41" y="429.44" fill="#172b40" font-size="18" text-anchor="end" font-weight="700">Heuristic 544</text>
+</g></g>
+</g></svg>

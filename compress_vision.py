@@ -17,6 +17,7 @@ SELECTOR = Path(__file__).parent / "selectors/flickr8k-reconstructed.safetensors
 # Each entry specifies whole attention heads and gated MLP channels removed.
 PLANS = {
     "early": [(0, 768)] * 6 + [(0, 0)] * 10,
+    "front": [(0, 1024)] * 6 + [(0, 0)] * 10,
     "heads": [(2, 0)] * 4 + [(0, 0)] * 12,
     "tapered": [(0, 512)] * 6 + [(0, 128)] * 10,
     "hybrid": [(2, 1024)] * 3 + [(0, 1024)] * 3 + [(0, 0)] * 9 + [(0, 768)],

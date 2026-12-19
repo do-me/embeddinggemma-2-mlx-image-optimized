@@ -1,0 +1,357 @@
+{
+  "data": "intro/flickr8k test",
+  "model": "mlx-community/embeddinggemma-2-bf16",
+  "max_soft_tokens": 100,
+  "images": 1000,
+  "captions": 5000,
+  "prompt": "SearchQuery",
+  "scoring": "raw cosine",
+  "batch_size": 16,
+  "workers": 8,
+  "passes": 3,
+  "patch_limit": 576,
+  "magnitude_aware": false,
+  "width_sha256": "8c3748c5dd44ebd6fbf2ef7765fb97db69b3d1094210e368e2a1ead4c31fa5a6",
+  "setup_seconds": 2.9868022080045193,
+  "compute_plan_by_block": {
+    "5": [
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.gelu",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.mul",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ]
+    ],
+    "7": [
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.gelu",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.mul",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ]
+    ],
+    "9": [
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.gelu",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.mul",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ]
+    ],
+    "11": [
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.gelu",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.mul",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ]
+    ],
+    "13": [
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.gelu",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.mul",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ]
+    ],
+    "15": [
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.gelu",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.mul",
+        "MLNeuralEngineComputeDevice"
+      ],
+      [
+        "ios18.conv",
+        "MLNeuralEngineComputeDevice"
+      ]
+    ]
+  },
+  "results": {
+    "dense": {
+      "images_per_second": [
+        35.032,
+        35.676,
+        35.458
+      ],
+      "median_images_per_second": 35.458,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 90.5,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.8,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.7,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 79.28,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.7,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.86,
+          "delta_pp": 0.0,
+          "paired_95pct_pp": [
+            0.0,
+            0.0
+          ]
+        }
+      }
+    },
+    "gpu": {
+      "images_per_second": [
+        56.339,
+        57.452,
+        57.429
+      ],
+      "median_images_per_second": 57.429,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 89.2,
+          "delta_pp": -1.3,
+          "paired_95pct_pp": [
+            -2.9,
+            0.3
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.3,
+          "delta_pp": -0.5,
+          "paired_95pct_pp": [
+            -1.3,
+            0.2
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.6,
+          "delta_pp": -0.1,
+          "paired_95pct_pp": [
+            -0.5,
+            0.3
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 78.48,
+          "delta_pp": -0.8,
+          "paired_95pct_pp": [
+            -1.72,
+            0.18
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.62,
+          "delta_pp": -0.08,
+          "paired_95pct_pp": [
+            -0.64,
+            0.48
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 98.02,
+          "delta_pp": 0.16,
+          "paired_95pct_pp": [
+            -0.24,
+            0.54
+          ]
+        }
+      }
+    },
+    "overlap": {
+      "images_per_second": [
+        63.229,
+        64.527,
+        65.793
+      ],
+      "median_images_per_second": 64.527,
+      "retrieval": {
+        "i2t_r1": {
+          "recall_pct": 89.1,
+          "delta_pp": -1.4,
+          "paired_95pct_pp": [
+            -3.0,
+            0.2
+          ]
+        },
+        "i2t_r5": {
+          "recall_pct": 98.1,
+          "delta_pp": -0.7,
+          "paired_95pct_pp": [
+            -1.5,
+            0.1
+          ]
+        },
+        "i2t_r10": {
+          "recall_pct": 99.3,
+          "delta_pp": -0.4,
+          "paired_95pct_pp": [
+            -1.0,
+            0.1
+          ]
+        },
+        "t2i_r1": {
+          "recall_pct": 78.44,
+          "delta_pp": -0.84,
+          "paired_95pct_pp": [
+            -1.78,
+            0.1
+          ]
+        },
+        "t2i_r5": {
+          "recall_pct": 94.58,
+          "delta_pp": -0.12,
+          "paired_95pct_pp": [
+            -0.68,
+            0.42
+          ]
+        },
+        "t2i_r10": {
+          "recall_pct": 97.96,
+          "delta_pp": 0.1,
+          "paired_95pct_pp": [
+            -0.3,
+            0.5
+          ]
+        }
+      },
+      "schedule": [
+        {
+          "gpu_only_images": 0,
+          "coreml_seconds": 8.324881833977997,
+          "coreml_predictions": 6000,
+          "predictions_with_gpu_batch_submitted": 5958
+        },
+        {
+          "gpu_only_images": 0,
+          "coreml_seconds": 8.265719829360023,
+          "coreml_predictions": 6000,
+          "predictions_with_gpu_batch_submitted": 5958
+        },
+        {
+          "gpu_only_images": 0,
+          "coreml_seconds": 7.40620790515095,
+          "coreml_predictions": 6000,
+          "predictions_with_gpu_batch_submitted": 5958
+        }
+      ],
+      "mean_cosine_to_gpu": 0.9998396039009094
+    },
+    "serial": {
+      "images_per_second": 45.087,
+      "schedule": {
+        "gpu_only_images": 0,
+        "coreml_seconds": 7.622683385154232,
+        "coreml_predictions": 6000,
+        "predictions_with_gpu_batch_submitted": 0
+      },
+      "max_abs_diff_to_overlap": 0.0
+    }
+  }
+}
