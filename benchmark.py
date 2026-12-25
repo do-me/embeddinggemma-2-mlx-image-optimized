@@ -26,6 +26,7 @@ class BenchSpec:
     batch_sizes: list[int]
     compile_forward: bool = True
     use_fast_rms_norm: bool = True
+    e2e: bool = False
 
 
 def cos_stats(a: np.ndarray, b: np.ndarray) -> dict[str, float | bool]:
@@ -61,19 +62,25 @@ def load_test_images(images_dir: Path | None, count: int) -> list[Image.Image]:
     return [open_image_rgb(p) for p in paths]
 
 
-def _run_stock_batch(
-    model: Any,
+def _prepare_stock_inputs(
     processor: Any,
     batch_imgs: list[Image.Image],
     mst: int,
-) -> np.ndarray:
+) -> dict[str, Any]:
     inputs = processor(
-        text=["<|image|>"] * len(batch_imgs),
         images=batch_imgs,
-        padding=True,
+        max_soft_tokens=mst,
         return_tensors="mlx",
-        image_max_soft_tokens=mst,
     )
+    n_patches = int(inputs["pixel_values"].shape[1])
+    if n_patches > mst * 9:
+        raise RuntimeError(
+            f"Stock processor ignored max_soft_tokens={mst}: got {n_patches} patches (> {mst * 9})"
+        )
+    return inputs
+
+
+def _eval_stock_inputs(model: Any, inputs: dict[str, Any]) -> np.ndarray:
     out = model(**inputs).text_embeds
     mx.eval(out)
     return np.asarray(out, dtype=np.float32)
@@ -84,6 +91,8 @@ def bench_stock_mlx(
     repo: str,
     msts: list[int],
     batch_sizes: list[int],
+    *,
+    e2e: bool = False,
 ) -> tuple[np.ndarray, dict[str, Any]]:
     model_path = get_model_path(repo)
     cfg = dict(load_config(model_path))
@@ -92,23 +101,40 @@ def bench_stock_mlx(
     processor = load_processor(model_path)
     mx.eval(model.parameters())
 
-    ref_embs = _run_stock_batch(model, processor, images[:16], 280)
+    ref_embs = _eval_stock_inputs(
+        model, _prepare_stock_inputs(processor, images[:16], 280)
+    )
+    homog = images[0]
     perf: dict[str, Any] = {}
     for mst in msts:
         perf[f"mst_{mst}"] = {}
         for bs in batch_sizes:
-            batch_imgs = (images * ((bs // len(images)) + 1))[:bs]
-            _run_stock_batch(model, processor, batch_imgs, mst)
-            mx.reset_peak_memory()
-            t0 = time.perf_counter()
+            batch_imgs = [homog] * bs
             iters = 3
-            for _ in range(iters):
-                _run_stock_batch(model, processor, batch_imgs, mst)
-            dt = (time.perf_counter() - t0) / iters
+            if e2e:
+                _eval_stock_inputs(
+                    model, _prepare_stock_inputs(processor, batch_imgs, mst)
+                )
+                mx.reset_peak_memory()
+                t0 = time.perf_counter()
+                for _ in range(iters):
+                    _eval_stock_inputs(
+                        model, _prepare_stock_inputs(processor, batch_imgs, mst)
+                    )
+                dt = (time.perf_counter() - t0) / iters
+            else:
+                inputs = _prepare_stock_inputs(processor, batch_imgs, mst)
+                _eval_stock_inputs(model, inputs)
+                mx.reset_peak_memory()
+                t0 = time.perf_counter()
+                for _ in range(iters):
+                    _eval_stock_inputs(model, inputs)
+                dt = (time.perf_counter() - t0) / iters
             perf[f"mst_{mst}"][str(bs)] = {
                 "img_per_sec": round(bs / dt, 2),
                 "ms_per_img": round(1000.0 * dt / bs, 2),
                 "peak_gb": round(mx.get_peak_memory() / 1e9, 3),
+                "timing_mode": "e2e" if e2e else "gpu_forward_only",
             }
 
     del model, processor
@@ -133,22 +159,43 @@ def bench_fast_mlx(
     )
     fidelity = cos_stats(fast_embs, ref_embs)
 
+    homog = images[0]
     perf: dict[str, Any] = {}
     for mst in spec.msts:
-        arr0, (th, tw) = runner.resize_for_budget(images[0], mst)
+        arr0, (th, tw) = runner.resize_for_budget(homog, mst)
         p_h, p_w = th // runner.patch_size, tw // runner.patch_size
         prefix_key, suffix_key = runner._build_image_delimiters(None, None)
         fwd = runner._get_image_forward(p_h, p_w, prefix_key, suffix_key)
         perf[f"mst_{mst}"] = {}
         for bs in spec.batch_sizes:
-            batch_arr = np.repeat(arr0[None, ...], bs, axis=0)
-            mx.eval(fwd(mx.array(batch_arr)))
-            mx.reset_peak_memory()
-            t0 = time.perf_counter()
-            iters = 5
-            for _ in range(iters):
+            if spec.e2e:
+                batch_imgs = [homog] * bs
+                runner.encode_images(
+                    batch_imgs,
+                    max_soft_tokens=mst,
+                    batch_size=bs,
+                    pre_decoded=True,
+                )
+                mx.reset_peak_memory()
+                t0 = time.perf_counter()
+                iters = 3
+                for _ in range(iters):
+                    runner.encode_images(
+                        batch_imgs,
+                        max_soft_tokens=mst,
+                        batch_size=bs,
+                        pre_decoded=True,
+                    )
+                dt = (time.perf_counter() - t0) / iters
+            else:
+                batch_arr = np.repeat(arr0[None, ...], bs, axis=0)
                 mx.eval(fwd(mx.array(batch_arr)))
-            dt = (time.perf_counter() - t0) / iters
+                mx.reset_peak_memory()
+                t0 = time.perf_counter()
+                iters = 5
+                for _ in range(iters):
+                    mx.eval(fwd(mx.array(batch_arr)))
+                dt = (time.perf_counter() - t0) / iters
             perf[f"mst_{mst}"][str(bs)] = {
                 "img_per_sec": round(bs / dt, 2),
                 "ms_per_img": round(1000.0 * dt / bs, 2),
@@ -156,6 +203,7 @@ def bench_fast_mlx(
                 "resized_hw": [th, tw],
                 "n_patches": p_h * p_w,
                 "n_soft_tokens": (p_h // runner.pool_k) * (p_w // runner.pool_k),
+                "timing_mode": "e2e" if spec.e2e else "gpu_forward_only",
             }
 
     del runner
@@ -183,6 +231,11 @@ def main() -> None:
     parser.add_argument(
         "--batch-sizes", default="1,4,8,16,32", help="Comma-separated batch sizes."
     )
+    parser.add_argument(
+        "--e2e",
+        action="store_true",
+        help="Time full CPU resize + GPU forward for both runners (default: GPU forward only).",
+    )
     parser.add_argument("--out-json", type=Path, default=None)
     args = parser.parse_args()
 
@@ -195,8 +248,9 @@ def main() -> None:
         "mlx-community/embeddinggemma-2-bf16",
         [m for m in msts if m in (70, 140, 280)],
         batch_sizes,
+        e2e=args.e2e,
     )
-    spec = BenchSpec(repo=args.repo, msts=msts, batch_sizes=batch_sizes)
+    spec = BenchSpec(repo=args.repo, msts=msts, batch_sizes=batch_sizes, e2e=args.e2e)
     fast_res = bench_fast_mlx(images, ref_embs, spec)
     report = {"stock_mlx_vlm_bf16": stock_perf, "fast_mlx": fast_res}
     text = json.dumps(report, indent=2)

@@ -341,11 +341,7 @@ class FastEmbeddingGemma2:
         prefix_key, suffix_key = self._build_image_delimiters(text_prefix, text_suffix)
 
         def _prep_one(src: Any) -> tuple[np.ndarray, tuple[int, int]]:
-            img = (
-                src
-                if (pre_decoded and isinstance(src, Image.Image))
-                else open_image_rgb(src)
-            )
+            img = open_image_rgb(src)
             return self.resize_for_budget(img, max_soft_tokens)
 
         out = np.empty((n, 768), dtype=np.float32)

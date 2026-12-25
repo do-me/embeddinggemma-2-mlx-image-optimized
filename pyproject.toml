@@ -29,4 +29,4 @@ bench = [
 eg2-bench = "benchmark:main"
 
 [tool.hatch.build.targets.wheel]
-include = ["metal_ops.py", "adaptive_vision.py", "retrieval.py", "fused_vision.py", "fast_eg2_mlx.py", "vision_ops.py", "multiview.py", "benchmark.py"]
+only-include = ["metal_ops.py", "adaptive_vision.py", "retrieval.py", "fused_vision.py", "fast_eg2_mlx.py", "vision_ops.py", "multiview.py", "benchmark.py"]

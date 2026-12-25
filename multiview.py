@@ -100,19 +100,18 @@ def encode_multiview(
     batch_size: int = 8,
     num_workers: int = 8,
     truncate_dim: int | None = None,
+    chunk_size: int | None = None,
 ) -> np.ndarray:
-    """Encode multi-image sequences (e.g., N/E/S/W views or ground+aerial) in one pass."""
+    """Encode multi-image sequences in bounded memory chunks (e.g., N/E/S/W views or ground+aerial)."""
     n = len(groups)
+    out_dim = int(getattr(runner, "output_dim", 768))
     if n == 0:
-        return np.zeros((0, truncate_dim or 768), dtype=np.float32)
+        return np.zeros((0, truncate_dim or out_dim), dtype=np.float32)
 
     def _prep_group(srcs: Sequence[Any]) -> list[tuple[np.ndarray, tuple[int, int]]]:
         return [
             runner.resize_for_budget(open_image_rgb(s), max_soft_tokens) for s in srcs
         ]
-
-    with ThreadPoolExecutor(max_workers=max(1, num_workers)) as pool:
-        prepped_groups = list(pool.map(_prep_group, groups))
 
     start_ids = [runner._bos_id]
     if header_text:
@@ -121,26 +120,49 @@ def encode_multiview(
     eoi_emb = runner._embed_token_ids([runner._eoi_id])
     eos_emb = runner._embed_token_ids([runner._eos_id])
 
-    shape_buckets: dict[tuple[tuple[int, int], ...], list[int]] = defaultdict(list)
-    for gi, prepped in enumerate(prepped_groups):
-        shape_buckets[tuple(hw for _, hw in prepped)].append(gi)
+    out = np.empty((n, out_dim), dtype=np.float32)
+    step = max(batch_size, int(chunk_size or max(batch_size * 16, 256)))
+    starts = list(range(0, n, step))
 
-    out = np.empty((n, 768), dtype=np.float32)
-    for sig, g_indices in shape_buckets.items():
-        v_pre_embs: list[mx.array] = []
-        for vi, _ in enumerate(sig):
-            pre_v: list[int] = []
-            if view_labels and vi < len(view_labels):
-                pre_v.extend(
-                    runner.tokenizer.encode(view_labels[vi], add_special_tokens=False)
-                )
-            pre_v.append(runner._boi_id)
-            v_pre_embs.append(runner._embed_token_ids(pre_v))
-        delims = _MultiviewDelimiters(start_emb, v_pre_embs, eoi_emb, eos_emb)
-        for b0 in range(0, len(g_indices), batch_size):
-            b_idx = g_indices[b0 : b0 + batch_size]
-            out[b_idx] = _encode_multiview_batch(
-                runner, prepped_groups, b_idx, sig, delims
+    with (
+        ThreadPoolExecutor(max_workers=max(1, num_workers)) as decode_pool,
+        ThreadPoolExecutor(max_workers=1) as prefetch_coord,
+    ):
+
+        def _prep_chunk(s_idx: int) -> list[list[tuple[np.ndarray, tuple[int, int]]]]:
+            e_idx = min(n, s_idx + step)
+            return list(decode_pool.map(_prep_group, groups[s_idx:e_idx]))
+
+        fut = prefetch_coord.submit(_prep_chunk, starts[0])
+        for ci, s_idx in enumerate(starts):
+            prepped_chunk = fut.result()
+            if ci + 1 < len(starts):
+                fut = prefetch_coord.submit(_prep_chunk, starts[ci + 1])
+
+            shape_buckets: dict[tuple[tuple[int, int], ...], list[int]] = defaultdict(
+                list
             )
+            for local_i, prepped in enumerate(prepped_chunk):
+                shape_buckets[tuple(hw for _, hw in prepped)].append(local_i)
+
+            for sig, local_indices in shape_buckets.items():
+                v_pre_embs: list[mx.array] = []
+                for vi, _ in enumerate(sig):
+                    pre_v: list[int] = []
+                    if view_labels and vi < len(view_labels):
+                        pre_v.extend(
+                            runner.tokenizer.encode(
+                                view_labels[vi], add_special_tokens=False
+                            )
+                        )
+                    pre_v.append(runner._boi_id)
+                    v_pre_embs.append(runner._embed_token_ids(pre_v))
+                delims = _MultiviewDelimiters(start_emb, v_pre_embs, eoi_emb, eos_emb)
+                for b0 in range(0, len(local_indices), batch_size):
+                    local_batch = local_indices[b0 : b0 + batch_size]
+                    global_idxs = [s_idx + li for li in local_batch]
+                    out[global_idxs] = _encode_multiview_batch(
+                        runner, prepped_chunk, local_batch, sig, delims
+                    )
 
     return truncate_and_normalize(out, truncate_dim)
