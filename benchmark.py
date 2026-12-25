@@ -30,6 +30,8 @@ class BenchSpec:
 
 
 def cos_stats(a: np.ndarray, b: np.ndarray) -> dict[str, float | bool]:
+    if a.shape != b.shape:
+        raise ValueError(f"cos_stats shape mismatch: {a.shape} vs {b.shape}")
     c = np.sum(a * b, axis=-1)
     diff = np.abs(a - b).max(axis=-1)
     return {
@@ -68,10 +70,15 @@ def _prepare_stock_inputs(
     mst: int,
 ) -> dict[str, Any]:
     inputs = processor(
-        images=batch_imgs,
+        images=[[im] for im in batch_imgs],
+        padding=True,
         max_soft_tokens=mst,
         return_tensors="mlx",
     )
+    if int(inputs["input_ids"].shape[0]) != len(batch_imgs):
+        raise RuntimeError(
+            f"Expected batch size {len(batch_imgs)}, got input_ids shape {inputs['input_ids'].shape}"
+        )
     n_patches = int(inputs["pixel_values"].shape[1])
     if n_patches > mst * 9:
         raise RuntimeError(

@@ -374,12 +374,17 @@ def read_tar_members_grouped(
     results: list[tuple[int, bytes]] = []
     for rel_tar, items in by_tar.items():
         tar_path = data_root / rel_tar
-        wanted = {m: idx for idx, m in items}
+        wanted: dict[str, list[int]] = defaultdict(list)
+        for idx, member in items:
+            wanted[member].append(idx)
         with tarfile.open(tar_path, "r") as tf:
-            for m_name, idx in wanted.items():
+            for m_name, indices in wanted.items():
                 fobj = tf.extractfile(m_name)
                 if fobj is not None:
-                    results.append((idx, fobj.read()))
+                    with fobj:
+                        data = fobj.read()
+                    for idx in indices:
+                        results.append((idx, data))
     return results
 
 
