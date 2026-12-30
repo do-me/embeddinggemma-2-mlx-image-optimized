@@ -1,6 +1,7 @@
 # embeddinggemma-2-mlx-image-optimized
 
 Native MLX image and multimodal inference for [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) on Apple Silicon.
+Disclaimer: purely vibe-coded with Neon but benchmarked. 
 
 ## Which model should I use?
 
